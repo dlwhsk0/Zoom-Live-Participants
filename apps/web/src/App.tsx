@@ -188,6 +188,9 @@ function Section({
 /** 말풍선에 공지를 한 줄씩 돌려 보여주는 주기(ms). */
 const NOTICE_ROTATE_MS = 7000;
 
+/** 접속자가 없을 때 호스트 자리에 적는 이름. */
+const DEVELOPER_NAME = "조하나";
+
 /**
  * 말풍선이 보여줄 순서를 정한다.
  *
@@ -427,20 +430,30 @@ export default function App() {
 				</div>
 
 				<div className="header__right">
-					{data?.host && (
+					{/* 아무도 없으면(회의가 끝났거나 아직 안 열렸으면) 호스트 자리가
+					    빈다. 그 자리에 만든 사람을 적어 둔다 — 말풍선 꼬리가 가리킬
+					    곳도 생기고, 문의할 사람도 보인다. */}
+					{data && data.count === 0 ? (
 						<p className="host">
-							<span className="host__label">현재 호스트</span>
-							<span className="host__name">{data.host.displayName}</span>
-							{/* 역할 이벤트가 없어 문 연 사람으로 물러선 경우다. 단정하지 않는다 */}
-							{data.host.source === "opener" && (
-								<span
-									className="host__guess"
-									title="역할 변경 기록이 없어 문을 연 사람으로 추정한 값입니다"
-								>
-									추정
-								</span>
-							)}
+							<span className="host__label">개발자</span>
+							<span className="host__name">{DEVELOPER_NAME}</span>
 						</p>
+					) : (
+						data?.host && (
+							<p className="host">
+								<span className="host__label">현재 호스트</span>
+								<span className="host__name">{data.host.displayName}</span>
+								{/* 역할 이벤트가 없어 문 연 사람으로 물러선 경우다. 단정하지 않는다 */}
+								{data.host.source === "opener" && (
+									<span
+										className="host__guess"
+										title="역할 변경 기록이 없어 문을 연 사람으로 추정한 값입니다"
+									>
+										추정
+									</span>
+								)}
+							</p>
+						)
 					)}
 					{/* 공지는 말풍선 하나에 한 줄씩 돌아간다 */}
 					{notice && (

@@ -158,6 +158,40 @@ describe("공지 탭", () => {
 		expect(text).toContain("지금 0개가 보이는 중");
 	});
 
+	it("기간 밖인 공지는 아래로 따로 모은다", () => {
+		openNoticesTab();
+		const html = render([
+			notice("지난 공지", true, 0, { endsAt: "2020-01-01T00:00:00Z" }),
+			notice("늘 뜨는 공지", true, 1),
+			notice("아직 멀었다", true, 2, { startsAt: "2099-01-01T00:00:00Z" }),
+		]);
+		const group = html.indexOf("notice__group");
+
+		// 정렬값이 앞서도 기간 밖이면 묶음 아래로 간다
+		expect(html.indexOf("늘 뜨는 공지")).toBeLessThan(group);
+		expect(html.indexOf("지난 공지")).toBeGreaterThan(group);
+		expect(html.indexOf("아직 멀었다")).toBeGreaterThan(group);
+	});
+
+	it("기간 밖인 공지가 없으면 묶음도 없다", () => {
+		openNoticesTab();
+		expect(render(SAMPLE)).not.toContain("notice__group");
+	});
+
+	it("기간은 문구보다 앞에 적는다", () => {
+		openNoticesTab();
+		const html = render([
+			notice("설 연휴 안내", true, 0, {
+				category: "main",
+				startsAt: "2020-01-01T00:00:00Z",
+				endsAt: "2099-01-01T00:00:00Z",
+			}),
+		]);
+
+		expect(html.indexOf("notice__window")).toBeLessThan(html.indexOf("notice__badge"));
+		expect(html.indexOf("notice__window")).toBeLessThan(html.indexOf("설 연휴 안내"));
+	});
+
 	it("분류와 기간을 고를 수 있다", () => {
 		openNoticesTab();
 		const html = render([]);

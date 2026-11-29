@@ -6,6 +6,7 @@ import App from "./App.tsx";
 import Admin from "./Logs.tsx";
 import NotFound from "./NotFound.tsx";
 import Stats from "./Stats.tsx";
+import { applySeason, applyTheme, readTheme, seasonAt } from "./theme.ts";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -37,6 +38,13 @@ function adminPath(): string {
 	const withSlash = raw.startsWith("/") ? raw : `/${raw}`;
 	return withSlash.replace(/\/+$/, "") || "/admin";
 }
+
+// 테마는 첫 그림 전에 여기서 건다.
+//
+// 전에는 테마 버튼(ThemeToggle)이 뜨면서 저장된 값을 걸었다. 그래서 버튼이
+// 없는 화면 — 로그인, 404 — 에서는 다크로 골라 둔 것이 적용되지 않았다.
+applyTheme(readTheme());
+applySeason(seasonAt(new Date()));
 
 // 화면이 넷뿐이라 라우터를 쓰지 않는다.
 const path = window.location.pathname.replace(/\/+$/, "");

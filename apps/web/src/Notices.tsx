@@ -80,6 +80,18 @@ function isLive(notice: AdminNotice, now: number): boolean {
 	return true;
 }
 
+/**
+ * 기간이 정해져 있는데 지금이 그 밖인가 — 아직 시작 전이거나 이미 끝났다.
+ *
+ * 사용 여부와는 따로 본다. 꺼 둔 공지라도 기간 안이면 위쪽 목록에 남는다 —
+ * 켜기만 하면 바로 뜨는 것과, 켜도 안 뜨는 것은 다른 부류다.
+ */
+function isOutOfWindow(notice: AdminNotice, now: number): boolean {
+	if (notice.startsAt && new Date(notice.startsAt).getTime() > now) return true;
+	if (notice.endsAt && new Date(notice.endsAt).getTime() <= now) return true;
+	return false;
+}
+
 export default function Notices({
 	onToast,
 }: {
@@ -149,14 +161,183 @@ export default function Notices({
 	const notices = data ?? [];
 	const shown = notices.filter((n) => isLive(n, now)).length;
 
-	/** 위아래로 한 칸 옮긴다. 정렬값을 서로 바꾸는 것으로 충분하다. */
-	function move(index: number, direction: -1 | 1) {
-		const target = notices[index + direction];
-		const current = notices[index];
+	// 기간 밖인 것은 아래로 따로 모은다. 지금 손볼 것과 섞이면 목록이 길어진다.
+	const inWindow = notices.filter((n) => !isOutOfWindow(n, now));
+	const outOfWindow = notices.filter((n) => isOutOfWindow(n, now));
+
+	/**
+	 * 위아래로 한 칸 옮긴다. 정렬값을 서로 바꾸는 것으로 충분하다.
+	 *
+	 * 옮기는 범위는 같은 묶음 안이다 — 화면에서 바로 위아래에 보이는 줄과
+	 * 자리를 바꿔야 누른 대로 움직인다.
+	 */
+	function move(group: AdminNotice[], index: number, direction: -1 | 1) {
+		const target = group[index + direction];
+		const current = group[index];
 		if (!target || !current) return;
 
 		patch.mutate({ id: current.id, patch: { sortOrder: target.sortOrder } });
 		patch.mutate({ id: target.id, patch: { sortOrder: current.sortOrder } });
+	}
+
+	function renderRow(notice: AdminNotice, index: number, group: AdminNotice[]) {
+		return (
+			<li
+				key={notice.id}
+				className={[
+					"notice",
+					notice.isActive ? "" : "notice--off",
+					// 편집 중에는 입력칸이 행을 통째로 쓴다
+					editing === notice.id ? "notice--editing" : "",
+				]
+					.filter(Boolean)
+					.join(" ")}
+			>
+				{editing === notice.id ? (
+					<div className="notice__form">
+						<div className="notice__new">
+							<textarea
+								className="notice__input"
+								value={edit.body ?? ""}
+								rows={5}
+								maxLength={200}
+								onChange={(e) => setEdit({ ...edit, body: e.target.value })}
+							/>
+							<button
+								type="button"
+								className="chip chip--on"
+								onClick={() =>
+									patch.mutate({
+										id: notice.id,
+										patch: { ...edit, body: (edit.body ?? "").trim() },
+									})
+								}
+							>
+								저장
+							</button>
+							<button
+								type="button"
+								className="chip"
+								onClick={() => setEditing(null)}
+							>
+								취소
+							</button>
+						</div>
+						<div className="notice__meta">
+							<label className="notice__field">
+								분류
+								<select
+									className="notice__select"
+									value={edit.category ?? "general"}
+									onChange={(e) =>
+										setEdit({ ...edit, category: e.target.value as NoticeCategory })
+									}
+								>
+									<option value="general">일반</option>
+									<option value="main">메인</option>
+								</select>
+							</label>
+							<label className="notice__field">
+								시작
+								<input
+									type="date"
+									className="notice__select"
+									value={toLocalDate(edit.startsAt ?? null)}
+									onChange={(e) =>
+										setEdit({
+											...edit,
+											startsAt: fromLocalDate(e.target.value, "start"),
+											// 새 공지와 같다 — 시작일을 고르면 마감도 따라온다
+											endsAt: e.target.value
+												? fromLocalDate(e.target.value, "end")
+												: edit.endsAt,
+										})
+									}
+								/>
+							</label>
+							<label className="notice__field">
+								마감
+								<input
+									type="date"
+									className="notice__select"
+									value={toLocalDate(edit.endsAt ?? null)}
+									onChange={(e) =>
+										setEdit({ ...edit, endsAt: fromLocalDate(e.target.value, "end") })
+									}
+								/>
+							</label>
+						</div>
+					</div>
+				) : (
+					<>
+						<span className="notice__body">
+							{/* 기간이 맨 앞이다. 언제 것인지가 문구보다 먼저 읽혀야 한다 */}
+							{describeWindow(notice) && (
+								<span className="notice__window">{describeWindow(notice)}</span>
+							)}
+							{notice.category === "main" && (
+								<span className="notice__badge">메인</span>
+							)}
+							{notice.body}
+						</span>
+						<span className="notice__actions">
+							<button
+								type="button"
+								className="chip"
+								title="위로"
+								disabled={index === 0}
+								onClick={() => move(group, index, -1)}
+							>
+								↑
+							</button>
+							<button
+								type="button"
+								className="chip"
+								title="아래로"
+								disabled={index === group.length - 1}
+								onClick={() => move(group, index, 1)}
+							>
+								↓
+							</button>
+							<button
+								type="button"
+								className={notice.isActive ? "chip chip--on" : "chip"}
+								onClick={() =>
+									patch.mutate({
+										id: notice.id,
+										patch: { isActive: !notice.isActive },
+									})
+								}
+							>
+								{notice.isActive ? "사용" : "미사용"}
+							</button>
+							<button
+								type="button"
+								className="chip"
+								onClick={() => {
+									setEditing(notice.id);
+									setEdit({
+										body: notice.body,
+										category: notice.category,
+										startsAt: notice.startsAt,
+										endsAt: notice.endsAt,
+									});
+								}}
+							>
+								수정
+							</button>
+							<button
+								type="button"
+								className="chip"
+								onClick={() => setRemoving(notice)}
+							>
+								삭제
+							</button>
+						</span>
+					</>
+				)}
+			</li>
+		);
 	}
 
 	return (
@@ -210,7 +391,12 @@ export default function Notices({
 							type="date"
 							className="notice__select"
 							value={draftStart}
-							onChange={(e) => setDraftStart(e.target.value)}
+							onChange={(e) => {
+								setDraftStart(e.target.value);
+								// 하루짜리 공지가 가장 흔하다. 마감을 시작일에 맞춰
+								// 두고, 더 길면 마감만 고치게 한다.
+								if (e.target.value) setDraftEnd(e.target.value);
+							}}
 						/>
 					</label>
 					<label className="notice__field">
@@ -237,168 +423,29 @@ export default function Notices({
 			) : notices.length === 0 ? (
 				<p className="empty">공지가 없습니다</p>
 			) : (
-				<ul className="admin__rows">
-					{notices.map((notice, index) => (
-						<li
-							key={notice.id}
-							className={[
-								"notice",
-								notice.isActive ? "" : "notice--off",
-								// 편집 중에는 입력칸이 행을 통째로 쓴다
-								editing === notice.id ? "notice--editing" : "",
-							]
-								.filter(Boolean)
-								.join(" ")}
-						>
-							{editing === notice.id ? (
-								<div className="notice__form">
-									<div className="notice__new">
-										<textarea
-											className="notice__input"
-											value={edit.body ?? ""}
-											rows={5}
-											maxLength={200}
-											onChange={(e) => setEdit({ ...edit, body: e.target.value })}
-										/>
-										<button
-											type="button"
-											className="chip chip--on"
-											onClick={() =>
-												patch.mutate({
-													id: notice.id,
-													patch: { ...edit, body: (edit.body ?? "").trim() },
-												})
-											}
-										>
-											저장
-										</button>
-										<button
-											type="button"
-											className="chip"
-											onClick={() => setEditing(null)}
-										>
-											취소
-										</button>
-									</div>
-									<div className="notice__meta">
-										<label className="notice__field">
-											분류
-											<select
-												className="notice__select"
-												value={edit.category ?? "general"}
-												onChange={(e) =>
-													setEdit({ ...edit, category: e.target.value as NoticeCategory })
-												}
-											>
-												<option value="general">일반</option>
-												<option value="main">메인</option>
-											</select>
-										</label>
-										<label className="notice__field">
-											시작
-											<input
-												type="date"
-												className="notice__select"
-												value={toLocalDate(edit.startsAt ?? null)}
-												onChange={(e) =>
-													setEdit({
-														...edit,
-														startsAt: fromLocalDate(e.target.value, "start"),
-													})
-												}
-											/>
-										</label>
-										<label className="notice__field">
-											마감
-											<input
-												type="date"
-												className="notice__select"
-												value={toLocalDate(edit.endsAt ?? null)}
-												onChange={(e) =>
-													setEdit({ ...edit, endsAt: fromLocalDate(e.target.value, "end") })
-												}
-											/>
-										</label>
-									</div>
-								</div>
-							) : (
-								<>
-									<span className="notice__body">
-										{notice.category === "main" && (
-											<span className="notice__badge">메인</span>
-										)}
-										{notice.body}
-										{describeWindow(notice) && (
-											<span className="notice__window">{describeWindow(notice)}</span>
-										)}
-										{notice.isActive && !isLive(notice, now) && (
-											<span
-												className="notice__window"
-												title="켜져 있지만 기간 밖이라 지금은 화면에 뜨지 않습니다"
-											>
-												· 기간 밖
-											</span>
-										)}
-									</span>
-									<span className="notice__actions">
-										<button
-											type="button"
-											className="chip"
-											title="위로"
-											disabled={index === 0}
-											onClick={() => move(index, -1)}
-										>
-											↑
-										</button>
-										<button
-											type="button"
-											className="chip"
-											title="아래로"
-											disabled={index === notices.length - 1}
-											onClick={() => move(index, 1)}
-										>
-											↓
-										</button>
-										<button
-											type="button"
-											className={notice.isActive ? "chip chip--on" : "chip"}
-											onClick={() =>
-												patch.mutate({
-													id: notice.id,
-													patch: { isActive: !notice.isActive },
-												})
-											}
-										>
-											{notice.isActive ? "사용" : "미사용"}
-										</button>
-										<button
-											type="button"
-											className="chip"
-											onClick={() => {
-												setEditing(notice.id);
-												setEdit({
-													body: notice.body,
-													category: notice.category,
-													startsAt: notice.startsAt,
-													endsAt: notice.endsAt,
-												});
-											}}
-										>
-											수정
-										</button>
-										<button
-											type="button"
-											className="chip"
-											onClick={() => setRemoving(notice)}
-										>
-											삭제
-										</button>
-									</span>
-								</>
-							)}
-						</li>
-					))}
-				</ul>
+				<>
+					{inWindow.length > 0 && (
+						<ul className="admin__rows">
+							{inWindow.map((notice, index) => renderRow(notice, index, inWindow))}
+						</ul>
+					)}
+					{outOfWindow.length > 0 && (
+						<section className="notice__group">
+							<h3
+								className="admin__groupName"
+								title="시작 전이거나 이미 끝나서, 켜져 있어도 지금은 화면에 뜨지 않습니다"
+							>
+								기간 밖
+								<span className="admin__count">{outOfWindow.length}</span>
+							</h3>
+							<ul className="admin__rows">
+								{outOfWindow.map((notice, index) =>
+									renderRow(notice, index, outOfWindow),
+								)}
+							</ul>
+						</section>
+					)}
+				</>
 			)}
 
 			{removing && (

@@ -552,6 +552,23 @@ describe("App", () => {
 		expect(allLeft).toContain("조하나");
 	});
 
+	it("아무도 없으면 호스트 자리에 개발자를 적는다", () => {
+		const empty = render({
+			...snapshot,
+			count: 0,
+			participants: [],
+			host: { displayName: "이정", since: null, isPresent: false, source: "role_event" },
+		});
+
+		expect(empty).toContain("개발자");
+		expect(empty).toContain("조하나");
+		expect(empty).not.toContain("현재 호스트");
+	});
+
+	it("누가 있으면 개발자를 적지 않는다", () => {
+		expect(html).not.toContain("host__label\">개발자");
+	});
+
 	it("데이터가 없으면 로딩 문구를 보여준다", () => {
 		expect(render(undefined)).toContain("불러오는 중");
 	});
