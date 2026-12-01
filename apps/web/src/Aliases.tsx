@@ -11,6 +11,17 @@ import {
 } from "./api.ts";
 import type { ToastAction } from "./Toast.tsx";
 
+/** 그 이름으로 마지막에 들어온 때. 오래된 제안과 방금 것을 가려 준다. */
+function seenAgo(iso: string): string {
+	const at = Date.parse(iso);
+	if (Number.isNaN(at)) return "";
+
+	const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+	if (minutes < 60) return `${Math.max(minutes, 1)}분 전 접속`;
+	if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}시간 전 접속`;
+	return `${Math.floor(minutes / (60 * 24))}일 전 접속`;
+}
+
 /**
  * 표시 이름 별칭.
  *
@@ -26,6 +37,7 @@ export default function Aliases({
 	const queryClient = useQueryClient();
 	const [alias, setAlias] = useState("");
 	const [canonical, setCanonical] = useState("");
+	const [search, setSearch] = useState("");
 
 	const { data, isPending, isError, error } = useQuery({
 		queryKey: ["aliases"],
@@ -115,6 +127,12 @@ export default function Aliases({
 		</p>
 	);
 
+	// 대표 이름은 이미 쓰는 것 중에서 고르는 일이 많다. 다시 치다 한 글자
+	// 틀리면 없던 사람이 하나 생긴다 — 목록으로 내준다.
+	const canonicals = [...new Set((data ?? []).map((row) => row.canonical))].sort((a, b) =>
+		a.localeCompare(b),
+	);
+
 	const form = (
 		<div className="admin__aliasForm">
 			<input
@@ -122,6 +140,7 @@ export default function Aliases({
 				value={alias}
 				placeholder="줌에 뜨는 이름"
 				aria-label="줌에 뜨는 이름"
+				autoComplete="off"
 				onChange={(event) => setAlias(event.target.value)}
 			/>
 			<span className="admin__arrow">→</span>
@@ -130,8 +149,15 @@ export default function Aliases({
 				value={canonical}
 				placeholder="대표 이름"
 				aria-label="대표 이름"
+				autoComplete="off"
+				list="alias-canonicals"
 				onChange={(event) => setCanonical(event.target.value)}
 			/>
+			<datalist id="alias-canonicals">
+				{canonicals.map((value) => (
+					<option key={value} value={value} />
+				))}
+			</datalist>
 			<button
 				type="button"
 				className="admin__apply"
@@ -145,37 +171,33 @@ export default function Aliases({
 		</div>
 	);
 
-	if (isError) {
-		return (
-			<>
-				{hint}
-				{form}
-				<p className="empty">
-					{error instanceof Error ? error.message : "불러오지 못했습니다"}
-				</p>
-			</>
-		);
-	}
-
 	const suggested = suggestions.data ?? [];
+	const pairs = suggested.flatMap((group) =>
+		group.aliases.map((item) => ({ group, item })),
+	);
 
-	const proposals = suggested.length > 0 && (
+	/**
+	 * 제안은 이 화면에서 유일하게 운영자의 판단을 기다리는 것이다.
+	 * 그래서 입력칸보다도 위에 둔다.
+	 */
+	const proposals = pairs.length > 0 && (
 		<div className="suggest">
 			<p className="suggest__title">
-				같은 기기에서 다른 이름을 쓴 기록이 있습니다. 한 사람이 이름을 바꾼
-				것이라면 묶어 주세요.
+				확인할 제안 <span className="adminbadge">{pairs.length}</span>
 			</p>
 			<ul className="suggest__list">
-				{suggested.flatMap((group) =>
-					group.aliases.map((item) => (
-						<li key={`${group.privateIp}|${item.name}`} className="suggest__row">
-							<span className="suggest__pair">
-								<b>{item.name}</b>
-								<span className="admin__arrow">→</span>
-								<b>{group.canonical}</b>
-							</span>
-							{/* 근거를 밝힌다. 왜 이 둘을 묶자는지 보이지 않으면 누를 수 없다 */}
-							<span className="suggest__why">{`같은 기기 ${group.privateIp}`}</span>
+				{pairs.map(({ group, item }) => (
+					<li key={`${group.privateIp}|${item.name}`} className="suggest__row">
+						<p className="suggest__ask">
+							<b>{item.name}</b> 은(는) <b>{group.canonical}</b> 와(과) 같은
+							사람인가요?
+						</p>
+						{/* 근거를 밝힌다. 왜 이 둘을 묶자는지 보이지 않으면 누를 수 없다 */}
+						<p className="suggest__why">
+							{`같은 기기 ${group.privateIp}`}
+							{seenAgo(item.lastSeenAt) && ` · ${seenAgo(item.lastSeenAt)}`}
+						</p>
+						<div className="suggest__answers">
 							<button
 								type="button"
 								className="admin__apply"
@@ -184,12 +206,12 @@ export default function Aliases({
 									accept.mutate({ alias: item.name, canonical: group.canonical })
 								}
 							>
-								묶기
+								같은 사람
 							</button>
 							{/* 물리친 쌍은 기억한다. 없으면 같은 제안이 영원히 뜬다 */}
 							<button
 								type="button"
-								className="chip"
+								className="admin__cancel"
 								disabled={reject.isPending}
 								onClick={() =>
 									reject.mutate({ alias: item.name, canonical: group.canonical })
@@ -197,9 +219,9 @@ export default function Aliases({
 							>
 								다른 사람
 							</button>
-						</li>
-					)),
-				)}
+						</div>
+					</li>
+				))}
 			</ul>
 		</div>
 	);
@@ -218,38 +240,88 @@ export default function Aliases({
 		</p>
 	);
 
+	if (isError) {
+		return (
+			<>
+				{hint}
+				{form}
+				<p className="empty">
+					{error instanceof Error ? error.message : "불러오지 못했습니다"}
+				</p>
+			</>
+		);
+	}
+
+	// 한 사람이 닉네임을 여럿 쓰기도 한다. 대표 이름 아래로 모아야 그 사람이
+	// 무엇무엇으로 들어오는지가 한 줄에 보인다.
+	const query = search.trim().toLowerCase();
+	const byCanonical = new Map<string, string[]>();
+	for (const row of data ?? []) {
+		const hit =
+			!query ||
+			row.alias.toLowerCase().includes(query) ||
+			row.canonical.toLowerCase().includes(query);
+		if (!hit) continue;
+		byCanonical.set(row.canonical, [...(byCanonical.get(row.canonical) ?? []), row.alias]);
+	}
+	const people = [...byCanonical.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
 	return (
 		<>
 			{hint}
-			{form}
 			{proposals}
-			{restoreLine}
+			{form}
 
 			{isPending ? (
 				<p className="empty">불러오는 중…</p>
 			) : data.length === 0 ? (
-				<p className="empty">등록된 별칭이 없습니다</p>
+				<p className="empty">
+					등록된 별칭이 없습니다. 닉네임으로 들어오는 사람이 있으면 위에서
+					본명에 묶어 주세요.
+				</p>
 			) : (
-				<ul className="admin__rows">
-					{data.map((row) => (
-						<li key={row.alias} className="admin__action">
-							<span className="admin__desc">
-								{row.alias} <span className="admin__arrow">→</span> {row.canonical}
-							</span>
-							<button
-								type="button"
-								className="admin__undo"
-								disabled={remove.isPending}
-								onClick={() =>
-									remove.mutate({ alias: row.alias, canonical: row.canonical })
-								}
-							>
-								지우기
-							</button>
-						</li>
-					))}
-				</ul>
+				<>
+					<input
+						className="admin__search"
+						type="search"
+						value={search}
+						placeholder="이름 검색…"
+						aria-label="별칭 또는 대표 이름 검색"
+						autoComplete="off"
+						onChange={(event) => setSearch(event.target.value)}
+					/>
+					{people.length === 0 ? (
+						<p className="empty">“{search.trim()}” 에 맞는 별칭이 없습니다</p>
+					) : (
+						<ul className="admin__rows">
+							{people.map(([name, names]) => (
+								<li key={name} className="aliasrow">
+									<b className="aliasrow__name">{name}</b>
+									<span className="aliasrow__names">
+										{names.map((value) => (
+											<span key={value} className="aliaschip">
+												{value}
+												<button
+													type="button"
+													className="aliaschip__remove"
+													aria-label={`${value} 별칭 지우기`}
+													title="지우기"
+													disabled={remove.isPending}
+													onClick={() => remove.mutate({ alias: value, canonical: name })}
+												>
+													✕
+												</button>
+											</span>
+										))}
+									</span>
+								</li>
+							))}
+						</ul>
+					)}
+				</>
 			)}
+
+			{restoreLine}
 		</>
 	);
 }

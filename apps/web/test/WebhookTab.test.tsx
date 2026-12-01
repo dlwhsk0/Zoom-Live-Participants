@@ -88,7 +88,15 @@ describe("웹훅 탭", () => {
 		expect(render()).toContain("Zoom 원본");
 	});
 
-	it("이벤트 이름을 그대로 보여준다 — 입퇴장만이 아니다", () => {
+	it("이벤트를 읽히는 말로 옮긴다", () => {
+		openTab("webhook");
+		const html = render(roleChanged);
+
+		expect(html).toContain(">역할 변경<");
+		expect(html).toContain(">소회의실 입장<");
+	});
+
+	it("원래 이벤트 이름도 잃지 않는다 — 입퇴장만이 아니다", () => {
 		openTab("webhook");
 		const html = render(roleChanged);
 
@@ -106,7 +114,8 @@ describe("웹훅 탭", () => {
 		const html = render(roleChanged);
 
 		expect(html).toContain("조하나");
-		expect(html).toContain("attendee → host");
+		// 역할 이름도 우리말로 옮긴다
+		expect(html).toContain("참가자 → 호스트");
 	});
 
 	it("종류별 건수를 거르개로 보여준다", () => {
@@ -114,7 +123,11 @@ describe("웹훅 탭", () => {
 		const html = render(roleChanged);
 
 		expect(html).toContain("전체");
-		expect(html).toContain("participant_role_changed 258");
+		expect(html).toContain("역할 변경 258");
+		// 많은 것은 줄여 쓴다. 칩 한 줄에 여러 개가 들어가야 한다
+		expect(html).toContain("퇴장 2.3천");
+		// 드문 것이 앞이다. 많은 것은 거르지 않아도 보인다
+		expect(html.indexOf("역할 변경 258")).toBeLessThan(html.indexOf("퇴장 2.3천"));
 	});
 
 	it("로그인 전에는 웹훅 탭도 열리지 않는다", () => {

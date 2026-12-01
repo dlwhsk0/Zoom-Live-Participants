@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import AdminActions from "./AdminActions.tsx";
 import Aliases from "./Aliases.tsx";
@@ -259,6 +259,52 @@ function shortEvent(event: string | null): string {
 }
 
 /**
+ * 이벤트를 읽히는 말로.
+ *
+ * Zoom 의 이름은 길고 서로 닮았다(participant_joined_breakout_room …). 목록을
+ * 훑을 때는 짧은 우리말이 낫고, 원래 이름은 펼치면 나온다. 모르는 이벤트는
+ * 지어내지 않고 원래 이름을 그대로 쓴다.
+ *
+ * tone 은 눈에 띄어야 하는 정도다. 소회의실 이동은 수천 건이라 흐리게 두고,
+ * 드물게 오는 역할 변경은 색을 준다.
+ */
+const EVENTS: Record<string, { label: string; tone: "in" | "out" | "quiet" | "mark" | "plain" }> = {
+	participant_joined: { label: "입장", tone: "in" },
+	participant_left: { label: "퇴장", tone: "out" },
+	participant_joined_breakout_room: { label: "소회의실 입장", tone: "quiet" },
+	participant_left_breakout_room: { label: "소회의실 퇴장", tone: "quiet" },
+	participant_role_changed: { label: "역할 변경", tone: "mark" },
+	started: { label: "회의 시작", tone: "plain" },
+	ended: { label: "회의 종료", tone: "plain" },
+	"backfill.participant_joined": { label: "보정 입장", tone: "plain" },
+	"backfill.participant_left": { label: "보정 퇴장", tone: "plain" },
+};
+
+function describeEvent(event: string | null): { label: string; tone: string } {
+	const short = shortEvent(event);
+	return EVENTS[short] ?? { label: short, tone: "plain" };
+}
+
+const ROLES: Record<string, string> = {
+	host: "호스트",
+	cohost: "공동 호스트",
+	"co-host": "공동 호스트",
+	attendee: "참가자",
+	panelist: "패널",
+};
+
+function role(value: unknown): string {
+	return typeof value === "string" ? (ROLES[value] ?? value) : "?";
+}
+
+/** 4812 → 4.8천. 칩 한 줄에 여러 개가 들어가야 한다. */
+function compact(count: number): string {
+	if (count < 1000) return String(count);
+	if (count < 10000) return `${(count / 1000).toFixed(1).replace(/\.0$/, "")}천`;
+	return `${(count / 10000).toFixed(1).replace(/\.0$/, "")}만`;
+}
+
+/**
  * 이벤트마다 payload 모양이 다르다. 사람이 한 줄로 알아볼 만한 것만 뽑는다.
  *
  * Zoom 이 보낸 그대로라 모양을 보장할 수 없다 — 없으면 조용히 비운다.
@@ -280,7 +326,7 @@ function summarize(payload: unknown): string {
 	const to = participant.new_role;
 	if (typeof to === "string") {
 		// 역할 이벤트는 old → new 가 같아도 그 시점의 역할을 말해준다
-		return from === to ? `${name} · ${to}` : `${name} · ${from} → ${to}`;
+		return from === to ? `${name} · ${role(to)}` : `${name} · ${role(from)} → ${role(to)}`;
 	}
 
 	const reason = participant.leave_reason;
@@ -291,8 +337,11 @@ function summarize(payload: unknown): string {
 
 function WebhookRow({ entry }: { entry: WebhookLogEntry }) {
 	const [open, setOpen] = useState(false);
+	const [copied, setCopied] = useState(false);
 	const summary = summarize(entry.payload);
 	const backfilled = entry.event?.startsWith("backfill.") ?? false;
+	const { label, tone } = describeEvent(entry.event);
+	const raw = JSON.stringify(entry.payload, null, 2);
 
 	return (
 		<li className={backfilled ? "log log--backfill" : "log"}>
@@ -303,27 +352,70 @@ function WebhookRow({ entry }: { entry: WebhookLogEntry }) {
 				aria-expanded={open}
 			>
 				<span className="log__time">{formatTime(entry.receivedAt)}</span>
-				<span className="log__event">{shortEvent(entry.event)}</span>
-				<span className="log__summary">{summary}</span>
+				{/* 원래 이름은 올려 보면 나오고, 펼치면 그대로 적혀 있다 */}
+				<span className={`log__kind log__kind--${tone}`} title={shortEvent(entry.event)}>
+					{label}
+				</span>
+				<span className={tone === "quiet" ? "log__summary log__summary--quiet" : "log__summary"}>
+					{summary}
+				</span>
 			</button>
 			{open && (
-				<pre className="log__raw">{JSON.stringify(entry.payload, null, 2)}</pre>
+				<div className="log__detail">
+					<div className="log__detailHead">
+						<code className="log__eventName">{entry.event ?? "(이름 없음)"}</code>
+						<button
+							type="button"
+							className="admin__link"
+							onClick={() => {
+								// 막힌 환경에서는 조용히 넘어간다 — 아래 본문을 직접 고르면 된다
+								void navigator.clipboard
+									?.writeText(raw)
+									.then(() => setCopied(true))
+									.catch(() => {});
+							}}
+						>
+							{copied ? "복사됨" : "복사"}
+						</button>
+					</div>
+					<pre className="log__raw">{raw}</pre>
+				</div>
 			)}
 		</li>
 	);
 }
 
+/** 거르개도 주소에 남긴다. 새로고침하거나 링크로 넘겨도 같은 목록이 열린다. */
+function readEvent(): string | null {
+	if (typeof window === "undefined") return null;
+	return new URLSearchParams(window.location.search).get("event") || null;
+}
+
+function writeEvent(event: string | null): void {
+	if (typeof window === "undefined") return;
+	const url = new URL(window.location.href);
+	if (event) url.searchParams.set("event", event);
+	else url.searchParams.delete("event");
+	window.history.replaceState(null, "", url);
+}
+
 /**
  * 들어온 웹훅을 그대로 보여주는 탭.
  *
- * "로그" 탭은 정규화된 입퇴장만 보여준다 — 역할 변경도 소회의실 이벤트도
+ * "입퇴장" 탭은 정규화된 입퇴장만 보여준다 — 역할 변경도 소회의실 이벤트도
  * 거기엔 없다. 이 탭은 webhook_events 원본을 그대로 읽는다.
  *
  * 종류로 거를 수 있게 둔 이유: 소회의실 이벤트가 수천 건이라 최신순으로만
- * 보면 드물게 오는 것(역할 변경 등)이 묻힌다.
+ * 보면 드물게 오는 것(역할 변경 등)이 묻힌다. 같은 까닭으로 칩도 드문 것을
+ * 앞에 둔다 — 많은 것은 거르지 않아도 어차피 보인다.
  */
 function WebhookList() {
-	const [event, setEvent] = useState<string | null>(null);
+	const [event, setEventState] = useState<string | null>(readEvent);
+
+	function setEvent(next: string | null) {
+		setEventState(next);
+		writeEvent(next);
+	}
 
 	const { data, isPending, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
 		useInfiniteQuery({
@@ -336,18 +428,12 @@ function WebhookList() {
 
 	const entries = data?.pages.flatMap((p) => p.entries) ?? [];
 	// 종류 목록은 첫 페이지에만 온다. 거르는 중에도 전체 목록을 유지한다.
-	const counts = data?.pages[0]?.counts ?? [];
+	const counts = [...(data?.pages[0]?.counts ?? [])].sort((a, b) => a.count - b.count);
 
 	return (
 		<>
-			<div className="admin__toolbar">
-				<span className="admin__hint">
-					{isPending ? " " : `원본 ${entries.length}건 · 항목을 누르면 펼쳐집니다`}
-				</span>
-			</div>
-
 			{counts.length > 0 && (
-				<div className="chips">
+				<div className="chips chips--scroll">
 					<button
 						type="button"
 						className={event === null ? "chip chip--on" : "chip"}
@@ -360,13 +446,20 @@ function WebhookList() {
 							key={c.event}
 							type="button"
 							className={event === c.event ? "chip chip--on" : "chip"}
+							title={`${shortEvent(c.event)} ${c.count}건`}
 							onClick={() => setEvent(c.event)}
 						>
-							{`${shortEvent(c.event)} ${c.count}`}
+							{`${describeEvent(c.event).label} ${compact(c.count)}`}
 						</button>
 					))}
 				</div>
 			)}
+
+			<div className="admin__toolbar">
+				<span className="admin__hint">
+					{isPending ? " " : `원본 ${entries.length}건 · 항목을 누르면 펼쳐집니다`}
+				</span>
+			</div>
 
 			{isError ? (
 				<p className="empty">
@@ -444,6 +537,22 @@ export default function Admin() {
 			queryClient.clear();
 		},
 	});
+
+	// ⋯ 메뉴(윗줄, 공지 줄)는 <details> 다. 바깥을 누르거나 안의 항목을 고르면
+	// 닫혀야 하는데 <details> 는 스스로 닫히지 않는다. 한 곳에서 맡는다.
+	useEffect(() => {
+		function close(event: MouseEvent) {
+			const target = event.target as Element | null;
+			const picked = target?.closest(".rowmenu__item, .adminmore__item");
+			for (const menu of document.querySelectorAll<HTMLDetailsElement>(
+				"details.rowmenu[open], details.adminmore[open]",
+			)) {
+				if (picked || !menu.contains(target)) menu.open = false;
+			}
+		}
+		document.addEventListener("click", close);
+		return () => document.removeEventListener("click", close);
+	}, []);
 
 	function open(next: Tab) {
 		setTab(next);

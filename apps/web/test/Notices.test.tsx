@@ -145,7 +145,8 @@ describe("공지 탭", () => {
 		const text = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
 
 		expect(text).toContain("지금 0개가 보이는 중");
-		expect(html).toContain("기간 밖");
+		// 아직 시작 전이다. 끝난 것과는 따로 "예정" 으로 묶는다
+		expect(text).toContain("예정");
 	});
 
 	it("이미 끝난 공지도 보이는 개수에서 뺀다", () => {
@@ -158,24 +159,78 @@ describe("공지 탭", () => {
 		expect(text).toContain("지금 0개가 보이는 중");
 	});
 
-	it("기간 밖인 공지는 아래로 따로 모은다", () => {
+	it("게시 중 · 예정 · 꺼 둠 · 종료 순으로 묶는다", () => {
+		openNoticesTab();
+		const html = render([
+			notice("지난 공지", true, 0, { endsAt: "2020-01-01T00:00:00Z" }),
+			notice("꺼 둔 공지", false, 1),
+			notice("아직 멀었다", true, 2, { startsAt: "2099-01-01T00:00:00Z" }),
+			notice("늘 뜨는 공지", true, 3),
+		]);
+
+		// 정렬값과 상관없이 처지가 순서를 정한다
+		const order = ["늘 뜨는 공지", "아직 멀었다", "꺼 둔 공지", "지난 공지"].map((body) =>
+			html.indexOf(body),
+		);
+		expect(order).toEqual([...order].sort((x, y) => x - y));
+	});
+
+	it("끝난 공지는 접어 둔다", () => {
 		openNoticesTab();
 		const html = render([
 			notice("지난 공지", true, 0, { endsAt: "2020-01-01T00:00:00Z" }),
 			notice("늘 뜨는 공지", true, 1),
-			notice("아직 멀었다", true, 2, { startsAt: "2099-01-01T00:00:00Z" }),
 		]);
-		const group = html.indexOf("notice__group");
 
-		// 정렬값이 앞서도 기간 밖이면 묶음 아래로 간다
-		expect(html.indexOf("늘 뜨는 공지")).toBeLessThan(group);
-		expect(html.indexOf("지난 공지")).toBeGreaterThan(group);
-		expect(html.indexOf("아직 멀었다")).toBeGreaterThan(group);
+		expect(html).toContain("<details");
+		expect(html.indexOf("늘 뜨는 공지")).toBeLessThan(html.indexOf("notice__group"));
+		expect(html.indexOf("지난 공지")).toBeGreaterThan(html.indexOf("notice__group"));
 	});
 
-	it("기간 밖인 공지가 없으면 묶음도 없다", () => {
+	it("꺼 둔 공지가 끝났으면 종료로 친다 — 켜도 뜨지 않는다", () => {
+		openNoticesTab();
+		const html = render([notice("옛날에 끈 공지", false, 0, { endsAt: "2020-01-01T00:00:00Z" })]);
+		const text = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
+
+		expect(text).toContain("종료");
+		expect(text).not.toContain("꺼 둠");
+	});
+
+	it("끝난 공지가 없으면 묶음도 없다", () => {
 		openNoticesTab();
 		expect(render(SAMPLE)).not.toContain("notice__group");
+	});
+
+	it("기간은 날짜만 쓰고 며칠 뒤인지 붙인다", () => {
+		openNoticesTab();
+		const html = render([
+			notice("아직 멀었다", true, 0, {
+				startsAt: "2099-01-01T00:00:00Z",
+				endsAt: "2099-01-05T00:00:00Z",
+			}),
+		]);
+		const window = /notice__window">([^<]*)</.exec(html)?.[1] ?? "";
+
+		expect(window).toContain("일 뒤 시작");
+		// 시각은 늘 00:00 과 23:59 라 적지 않는다
+		expect(window).not.toMatch(/\d{2}:\d{2}/);
+	});
+
+	it("공지가 있으면 작성칸은 접어 두고 버튼으로 연다", () => {
+		openNoticesTab();
+		const html = render(SAMPLE);
+
+		expect(html).toContain("+ 새 공지");
+		expect(html).not.toContain("<textarea");
+	});
+
+	it("줄마다 켜고 끄는 스위치를 둔다", () => {
+		openNoticesTab();
+		const html = render(SAMPLE);
+
+		expect((html.match(/role="switch"/g) ?? []).length).toBe(2);
+		expect(html).toContain('aria-checked="true"');
+		expect(html).toContain('aria-checked="false"');
 	});
 
 	it("기간은 문구보다 앞에 적는다", () => {

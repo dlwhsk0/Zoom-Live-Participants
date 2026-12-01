@@ -149,6 +149,7 @@ export default function AdminActions({
 	if (isPending) return <p className="empty">불러오는 중…</p>;
 
 	const copy = COPY[kind];
+	const showActor = kind !== "people";
 	const rows = kind === "all" ? data : data.filter((a) => kindOf(a, data) === kind);
 	if (rows.length === 0) return <p className="empty">{copy.empty}</p>;
 
@@ -165,12 +166,17 @@ export default function AdminActions({
 						<li key={action.id} className="record">
 							<div className="record__head">
 								<span className="record__time">{formatTime(action.createdAt)}</span>
-								<span className={named ? "record__actor" : "record__actor record__actor--unknown"}>
-									{actorLabel(action)}
-								</span>
-								<span className="record__arrow" aria-hidden="true">
-									→
-								</span>
+								{/* 이름·별칭은 관리자만 고친다. 누가 고쳤는지는 물을 것이 없다 */}
+								{showActor && (
+									<>
+										<span className={named ? "record__actor" : "record__actor record__actor--unknown"}>
+											{actorLabel(action)}
+										</span>
+										<span className="record__arrow" aria-hidden="true">
+											→
+										</span>
+									</>
+								)}
 								<span className="record__target">{target}</span>
 
 								{/* 서버가 되돌릴 수 있는 것과 같은 목록이어야 한다
@@ -188,7 +194,7 @@ export default function AdminActions({
 							</div>
 
 							<div className="record__body">
-								{action.actor.ip && (
+								{showActor && action.actor.ip && (
 									<span className="record__ip" title="이 IP 에서 고쳤습니다">
 										{action.actor.ip}
 									</span>
