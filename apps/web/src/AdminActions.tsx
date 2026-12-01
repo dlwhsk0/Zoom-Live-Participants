@@ -82,10 +82,44 @@ function describe(action: AdminAction): { target: string; change: string } {
  * 로그인이 없으므로 아는 것은 IP 뿐이다. 같은 세션에서 그 IP 로 접속한
  * 사람이 한 명뿐일 때만 이름을 붙이고, 여럿이면 수만 알린다.
  */
+/**
+ * 이 기록이 어느 쪽 일인가.
+ *
+ * 상태 메시지는 누구나 고치고, 이름·별칭은 관리자만 고친다. 화면도 그렇게
+ * 갈린다 — 앞쪽은 로그 메뉴, 뒤쪽은 사람 메뉴에 나온다. 되돌리기 기록은
+ * 무엇을 되돌렸는지를 따라간다.
+ */
+function kindOf(action: AdminAction, all: AdminAction[]): "status" | "people" {
+	if (action.action === "status") return "status";
+	if (action.action === "undo") {
+		const undone = all.find((a) => a.id === action.detail.undid);
+		return undone?.action === "status" ? "status" : "people";
+	}
+	return "people";
+}
+
+const COPY = {
+	all: {
+		hint: "상태 메시지는 누구나 고칠 수 있습니다. 대신 누가 고쳤는지가 여기 남습니다. 이름은 접속 IP 로 찾은 것이라, 같은 네트워크를 여럿이 쓰면 특정하지 않습니다.",
+		empty: "고친 기록이 없습니다",
+	},
+	status: {
+		hint: "상태 메시지는 누구나 고칠 수 있습니다. 대신 누가 고쳤는지가 여기 남습니다. 이름은 접속 IP 로 찾은 것이라, 같은 네트워크를 여럿이 쓰면 특정하지 않습니다.",
+		empty: "상태 메시지를 고친 기록이 없습니다",
+	},
+	people: {
+		hint: "합친 이름과 추가·삭제한 별칭이 여기 남습니다. 잘못 합친 이름은 되돌릴 수 있습니다.",
+		empty: "이름이나 별칭을 고친 기록이 없습니다",
+	},
+} as const;
+
 export default function AdminActions({
 	onToast,
+	kind = "all",
 }: {
 	onToast: (message: string, ok: boolean) => void;
+	/** 어느 쪽 기록만 볼 것인가. 비우면 전부다. */
+	kind?: "all" | "status" | "people";
 }) {
 	const queryClient = useQueryClient();
 
@@ -113,17 +147,17 @@ export default function AdminActions({
 		);
 	}
 	if (isPending) return <p className="empty">불러오는 중…</p>;
-	if (data.length === 0) return <p className="empty">고친 기록이 없습니다</p>;
+
+	const copy = COPY[kind];
+	const rows = kind === "all" ? data : data.filter((a) => kindOf(a, data) === kind);
+	if (rows.length === 0) return <p className="empty">{copy.empty}</p>;
 
 	return (
 		<>
-			<p className="admin__hint">
-				상태 메시지는 누구나 고칠 수 있습니다. 대신 누가 고쳤는지가 여기 남습니다.
-				이름은 접속 IP 로 찾은 것이라, 같은 네트워크를 여럿이 쓰면 특정하지 않습니다.
-			</p>
+			<p className="admin__hint">{copy.hint}</p>
 
 			<ul className="admin__rows">
-				{data.map((action) => {
+				{rows.map((action) => {
 					const { target, change } = describe(action);
 					const named = Boolean(action.actor.name);
 

@@ -83,8 +83,9 @@ const roleChanged: WebhookLogPage = {
 };
 
 describe("웹훅 탭", () => {
-	it("탭 목록에 웹훅이 있다", () => {
-		expect(render()).toContain("웹훅");
+	it("로그 메뉴 안에 Zoom 원본으로 있다", () => {
+		openTab("logs");
+		expect(render()).toContain("Zoom 원본");
 	});
 
 	it("이벤트 이름을 그대로 보여준다 — 입퇴장만이 아니다", () => {

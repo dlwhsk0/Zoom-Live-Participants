@@ -9,6 +9,7 @@ import {
 	putAlias,
 	rejectAliasSuggestion,
 } from "./api.ts";
+import type { ToastAction } from "./Toast.tsx";
 
 /**
  * 표시 이름 별칭.
@@ -20,7 +21,7 @@ import {
 export default function Aliases({
 	onToast,
 }: {
-	onToast: (message: string, ok: boolean) => void;
+	onToast: (message: string, ok: boolean, action?: ToastAction) => void;
 }) {
 	const queryClient = useQueryClient();
 	const [alias, setAlias] = useState("");
@@ -87,10 +88,21 @@ export default function Aliases({
 		onError: (err: Error) => onToast(err.message, false),
 	});
 
+	/**
+	 * 지우기는 확인 창 없이 바로 실행된다. 대신 지운 직후에 되돌릴 길을 준다.
+	 *
+	 * 별칭은 모든 회의의 집계에 걸려 있어 잘못 지우면 한 사람이 둘로 갈린다.
+	 * 그렇다고 매번 확인 창을 띄우면 정리할 때마다 걸린다 — 실수한 때만
+	 * 누르면 되는 쪽이 낫다.
+	 */
 	const remove = useMutation({
-		mutationFn: (target: string) => deleteAlias({ alias: target }),
-		onSuccess: () => {
-			onToast("별칭을 지웠습니다", true);
+		mutationFn: (target: { alias: string; canonical: string }) =>
+			deleteAlias({ alias: target.alias }),
+		onSuccess: (_data, target) => {
+			onToast(`${target.alias} → ${target.canonical} 별칭을 지웠습니다`, true, {
+				label: "되돌리기",
+				onClick: () => accept.mutate(target),
+			});
 			refresh();
 		},
 		onError: (err: Error) => onToast(err.message, false),
@@ -228,7 +240,9 @@ export default function Aliases({
 								type="button"
 								className="admin__undo"
 								disabled={remove.isPending}
-								onClick={() => remove.mutate(row.alias)}
+								onClick={() =>
+									remove.mutate({ alias: row.alias, canonical: row.canonical })
+								}
 							>
 								지우기
 							</button>

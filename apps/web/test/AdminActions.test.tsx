@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import AdminActions from "../src/AdminActions.tsx";
 import type { AdminAction } from "../src/api.ts";
 
-function render(actions: AdminAction[]): string {
+function render(actions: AdminAction[], kind?: "status" | "people"): string {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	client.setQueryData(["adminActions"], actions);
 
@@ -14,7 +14,7 @@ function render(actions: AdminAction[]): string {
 		createElement(
 			QueryClientProvider,
 			{ client },
-			createElement(AdminActions, { onToast: () => {} }),
+			createElement(AdminActions, { onToast: () => {}, kind }),
 		),
 	);
 }
@@ -100,6 +100,37 @@ describe("기록 — 누가 고쳤는가", () => {
 
 		expect(html).toContain("Chloe");
 		expect(html).not.toContain("되돌리기");
+	});
+
+	const mixed = [
+		statusChange({ id: "s1" }),
+		statusChange({
+			id: "p1",
+			action: "alias.put",
+			targets: [],
+			detail: { alias: "Chloe", canonical: "이도경" },
+		}),
+		statusChange({ id: "u1", action: "undo", targets: [], detail: { undid: "s1", restored: [] } }),
+	];
+
+	it("상태 메시지 쪽에는 상태 변경과 그것을 되돌린 기록만 나온다", () => {
+		const html = render(mixed, "status");
+
+		expect(html).toContain("아우졸려");
+		expect(html).toContain("이전 값으로");
+		expect(html).not.toContain("Chloe");
+	});
+
+	it("사람 쪽에는 이름·별칭 기록만 나온다", () => {
+		const html = render(mixed, "people");
+
+		expect(html).toContain("Chloe");
+		expect(html).not.toContain("아우졸려");
+		expect(html).not.toContain("이전 값으로");
+	});
+
+	it("한쪽에 해당하는 기록이 없으면 그쪽 말로 알린다", () => {
+		expect(render([statusChange()], "people")).toContain("이름이나 별칭을 고친 기록이 없습니다");
 	});
 
 	it("기록이 없으면 그렇게 알린다", () => {

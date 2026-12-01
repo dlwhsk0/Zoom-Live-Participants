@@ -1357,6 +1357,7 @@ body {
 
 /* ── 어드민 ─────────────────────────────────── */
 
+/* 알약 모양 탭. 통계 화면이 쓴다 */
 .tabs {
 	display: flex;
 	gap: 4px;
@@ -1385,6 +1386,227 @@ body {
 	box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
 }
 
+/*
+ * 어드민의 뼈대.
+ *
+ * 위에는 지금 메뉴의 이름, 그 아래 메뉴 안의 갈래(밑줄 탭), 맨 아래에 메뉴
+ * 셋. 폰에서 한 손으로 쓰는 화면이라 자주 누르는 것이 아래에 있다.
+ */
+.screen--admin {
+	--adminnav-h: 58px;
+	/* 아래에 붙은 메뉴에 내용이 가리지 않게 그만큼 비운다 */
+	padding-bottom: calc(var(--adminnav-h) + 24px + env(safe-area-inset-bottom));
+}
+
+.adminbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 16px 0 8px;
+}
+
+.adminbar__title {
+	margin: 0;
+	font-size: 24px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	line-height: 1.2;
+}
+
+/* ⋯ 뒤에 숨긴 것. 지금은 로그아웃뿐이다 */
+.adminmore {
+	position: relative;
+}
+
+.adminmore > summary {
+	list-style: none;
+	cursor: pointer;
+}
+
+.adminmore > summary::-webkit-details-marker {
+	display: none;
+}
+
+.adminmore__panel {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	min-width: 132px;
+	padding: 6px;
+	border: 1px solid var(--line-strong);
+	border-radius: 12px;
+	background: var(--bg);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+}
+
+.adminmore__who {
+	padding: 6px 10px 8px;
+	border-bottom: 1px solid var(--line);
+	color: var(--muted-weak);
+	font-size: 12px;
+}
+
+.adminmore__item {
+	margin-top: 4px;
+	padding: 10px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: var(--fg);
+	font: inherit;
+	font-size: 14px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.adminmore__item:hover {
+	background: var(--field);
+}
+
+/* 메뉴 안의 갈래. 목록을 거르는 칩(둥근 테두리)과 모양이 달라야
+   "화면을 바꾸는 것" 과 "거르는 것" 이 구분된다 — 그래서 밑줄이다. */
+.subtabs {
+	display: flex;
+	gap: 20px;
+	margin: 0 0 14px;
+	border-bottom: 1px solid var(--line);
+}
+
+.subtab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	/* 글자는 작아도 누르는 높이는 44px 를 채운다 */
+	min-height: 44px;
+	margin-bottom: -1px;
+	padding: 0;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.subtab--on {
+	border-bottom-color: var(--fg);
+	color: var(--fg);
+	font-weight: 700;
+}
+
+/* 판단할 것이 몇 건인지. 메뉴와 탭에 같은 모양으로 붙는다 */
+.adminbadge {
+	min-width: 17px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: var(--accent);
+	color: var(--bg);
+	font-size: 10.5px;
+	font-weight: 700;
+	line-height: 17px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.adminbadge--corner {
+	position: absolute;
+	top: -5px;
+	left: calc(100% - 7px);
+}
+
+.adminnav {
+	position: fixed;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 30;
+	border-top: 1px solid var(--line);
+	background: var(--bg);
+	padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 넓은 화면에서도 메뉴 셋이 양끝으로 벌어지지 않게 폭을 잡는다 */
+.adminnav__inner {
+	display: flex;
+	max-width: 420px;
+	height: var(--adminnav-h);
+	margin: 0 auto;
+}
+
+.adminnav__item {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	border: 0;
+	background: none;
+	color: var(--muted-weak);
+	font: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.adminnav__item--on {
+	color: var(--accent);
+	font-weight: 700;
+}
+
+.adminnav__mark {
+	position: relative;
+	display: flex;
+}
+
+.adminnav__icon {
+	width: 23px;
+	height: 23px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.adminnav__item--on .adminnav__icon {
+	fill: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.subtab:focus-visible,
+.adminnav__item:focus-visible,
+.adminmore > summary:focus-visible,
+.adminmore__item:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* 알림과 선택 막대는 아래 메뉴 위에 떠야 한다 */
+.screen--admin .toast {
+	bottom: calc(var(--adminnav-h) + 14px + env(safe-area-inset-bottom));
+}
+
+.screen--admin .admin__bar {
+	bottom: calc(var(--adminnav-h) + env(safe-area-inset-bottom));
+}
+
+/* 알림에 붙는 버튼 (되돌리기) */
+.toast__action {
+	flex: none;
+	margin-left: 6px;
+	padding: 4px 2px;
+	border: 0;
+	background: none;
+	color: var(--toast-ok);
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+}
+
 /* ── 어드민 반응형 ───────────────────────────
  *
  * 참가자 화면은 폰에서 보는 것이라 420px 한 칸이 맞다. 어드민은 다르다 —
@@ -1402,11 +1624,6 @@ body {
 @media (min-width: 1000px) {
 	.screen--admin {
 		max-width: 940px;
-	}
-
-	/* 탭이 다섯이라 폭을 다 주면 하나가 200px 씩 된다. 읽는 폭으로 잡는다 */
-	.screen--admin .tabs {
-		max-width: 560px;
 	}
 
 	/* 이벤트 이름 중 가장 긴 것(participant_joined_breakout_room)까지 담아
@@ -2184,27 +2401,6 @@ body {
 }
 
 /* 누구로 들어와 있는지. 조용히 둔다 */
-.topbar__who {
-	color: var(--muted);
-	font-size: 12px;
-}
-
-.topbar__signout {
-	border: 0;
-	padding: 0;
-	background: none;
-	color: var(--muted);
-	font: inherit;
-	font-size: 12px;
-	text-decoration: underline;
-	text-underline-offset: 2px;
-	cursor: pointer;
-}
-
-.topbar__signout:hover {
-	color: var(--fg);
-}
-
 /* ── 없는 주소 ─────────────────────────────── */
 
 .notfound {
