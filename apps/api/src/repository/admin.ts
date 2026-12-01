@@ -470,10 +470,16 @@ export async function listAliasSuggestions(
 		if (!head) continue;
 
 		const canonical = head[0];
-		// 이미 대표 이름으로 이어진 것은 제안할 필요가 없다
+		// 이미 별칭으로 이어진 것은 제안할 필요가 없다.
+		//
+		// **양쪽을 다 풀어서 견준다.** 전에는 나머지 이름만 풀고 가장 최근 이름은
+		// 날것으로 뒀다. 그래서 "이도경 → Chloe" 로 묶어 둔 사람이 마지막에
+		// 이도경으로 들어오면, Chloe 를 풀어도 Chloe 라 이도경과 달라 보였고
+		// 거꾸로 된 "Chloe → 이도경" 이 제안으로 떴다.
+		const resolve = (name: string) => aliases.get(name) ?? name;
 		const rest = ordered
 			.slice(1)
-			.filter(([name]) => (aliases.get(name) ?? name) !== canonical)
+			.filter(([name]) => resolve(name) !== resolve(canonical))
 			// "다른 사람이다" 라고 물리친 쌍은 다시 묻지 않는다
 			.filter(([name]) => {
 				const [a, b] = pairKey(name, canonical);
