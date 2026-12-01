@@ -13,7 +13,8 @@ import {
 	formatAgo,
 	formatDuration,
 	formatLeftAgo,
-	formatSessionStart,
+	formatSessionStartShort,
+	formatToday,
 	restTier,
 	studyTier,
 } from "./format.ts";
@@ -344,7 +345,7 @@ export default function App() {
 	const loading = isPending && !data;
 
 	// 값이 없으면 빈 문자열이 와서 아래 렌더가 통째로 빠진다.
-	const sessionStart = formatSessionStart(data?.startedAt ?? null);
+	const sessionStart = formatSessionStartShort(data?.startedAt ?? null, now);
 
 	const selected =
 		data?.participants.find((p) => p.participantUuid === selectedUuid) ?? null;
@@ -371,40 +372,28 @@ export default function App() {
 			)}
 
 			<div className="topbar">
-				<div className="topbar__meta">
-					{sessionStart && (
-						<p className="topbar__started">
-							{/* 시작 시각을 못 받아 추정한 경우에는 회의 시작이라고
-							    단정하지 않는다. 실제 시작은 이보다 이르다. */}
-							{`${data?.startedAtEstimated ? "기록 시작" : "회의 시작"}: ${sessionStart}`}
-							{data?.openedBy && (
-								<span className="topbar__opener">{`${data.openedBy} start~`}</span>
-							)}
-						</p>
+				{/* 윗줄 왼쪽은 오늘 날짜만 둔다. 회의 정보(시작·연 사람·누적)는 접속자
+				    수 아래의 칸으로 내렸다 — 같은 크기의 회색 글씨 두 줄에 몰려
+				    있으면 버튼 옆에서 줄이 접히고 무엇이 무엇인지 읽히지 않는다. */}
+				<p className="topbar__date">
+					{formatToday(now)}
+					{/* 봇은 사람 목록에 없다. 붙어 있다는 사실만 여기 알린다 */}
+					{data?.bot?.isPresent && (
+						<span className="topbar__bot" title={`${data.bot.name} 접속 중`}>
+							<span className="topbar__bot-dot" aria-hidden="true" />
+							봇 구동 중
+						</span>
 					)}
-					<p className="topbar__total">
-						{loading || (data?.totalCount ?? 0) === 0
-							? " "
-							: `누적 ${data?.totalCount}명`}
-						{/* 봇은 사람 목록에 없다. 붙어 있다는 사실만 여기 알린다 */}
-						{data?.bot?.isPresent && (
-							<span className="topbar__bot" title={`${data.bot.name} 접속 중`}>
-								<span className="topbar__bot-dot" aria-hidden="true" />
-								봇 구동 중
-							</span>
-						)}
-					</p>
-				</div>
+				</p>
 				{/* topbar 가 space-between 이라 묶지 않으면 둘이 양끝으로 벌어진다 */}
 				<div className="topbar__actions">
-					{/* 테마 버튼과 같은 모양. 누르면 통계로 간다 */}
-					<a
-						className="theme-toggle"
-						href="/stats"
-						aria-label="통계 보기"
-						title="통계 보기"
-					>
-						<span aria-hidden="true">📊</span>
+					{/* 통계는 글자가 있는 버튼으로 앞세우고 테마는 작게 물린다.
+					    같은 모양의 아이콘 둘이면 무엇을 하는 버튼인지 읽히지 않는다 */}
+					<a className="stats-link" href="/stats">
+						<svg className="stats-link__icon" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M5 20V10M12 20V4M19 20v-7" />
+						</svg>
+						통계 보기
 					</a>
 					<ThemeToggle />
 				</div>
@@ -468,6 +457,33 @@ export default function App() {
 					)}
 				</div>
 			</header>
+
+			{/* 이 회의에 대해 알아 둘 것 셋. 모르는 것은 칸째로 뺀다 — 빈칸이나
+			    추측을 두는 것보다 낫다. */}
+			{(sessionStart || data?.openedBy || (data?.totalCount ?? 0) > 0) && (
+				<dl className="sessioninfo">
+					{sessionStart && (
+						<div className="sessioninfo__cell">
+							{/* 시작 시각을 못 받아 추정한 경우에는 회의 시작이라고
+							    단정하지 않는다. 실제 시작은 이보다 이르다. */}
+							<dt>{data?.startedAtEstimated ? "기록 시작" : "회의 시작"}</dt>
+							<dd>{sessionStart}</dd>
+						</div>
+					)}
+					{data?.openedBy && (
+						<div className="sessioninfo__cell">
+							<dt>연 사람</dt>
+							<dd>{data.openedBy}</dd>
+						</div>
+					)}
+					{!loading && (data?.totalCount ?? 0) > 0 && (
+						<div className="sessioninfo__cell">
+							<dt>누적</dt>
+							<dd>{`${data?.totalCount}명`}</dd>
+						</div>
+					)}
+				</dl>
+			)}
 
 			{loading ? (
 				<p className="empty">불러오는 중…</p>

@@ -55,15 +55,31 @@ export type Season = "christmas" | "newyear";
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /**
- * 그 시각의 철. 12월은 크리스마스, 1월은 새해, 나머지는 없다.
+ * 설날(음력 1월 1일)의 양력 날짜.
  *
- * 달은 한국 시각으로 센다. 쓰는 사람이 전부 한국에 있고, 브라우저 시간대를
+ * 음력은 계산식이 간단하지 않아 표로 둔다. 해마다 한 줄이면 되고, 표에 없는
+ * 해에는 설 테마가 안 켜질 뿐이다 — 틀린 날에 켜지는 것보다 낫다.
+ * 1월에 드는 해(2028)는 어차피 1월 테마에 들어간다.
+ */
+const SEOLLAL = ["2027-02-06", "2028-01-26", "2029-02-13", "2030-02-03"];
+
+/** 설 연휴인가. 전날·당일·다음날 사흘이다. */
+function isSeollal(kst: Date): boolean {
+	const day = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate());
+	return SEOLLAL.some((value) => Math.abs(day - Date.parse(value)) <= 24 * 60 * 60 * 1000);
+}
+
+/**
+ * 그 시각의 철. 12월은 크리스마스, 1월과 설 연휴는 새해, 나머지는 없다.
+ *
+ * 날짜는 한국 시각으로 센다. 쓰는 사람이 전부 한국에 있고, 브라우저 시간대를
  * 따르면 12월 31일 밤에 사람마다 다른 화면을 본다.
  */
 export function seasonAt(date: Date): Season | null {
-	const month = new Date(date.getTime() + KST_OFFSET_MS).getUTCMonth() + 1;
+	const kst = new Date(date.getTime() + KST_OFFSET_MS);
+	const month = kst.getUTCMonth() + 1;
 	if (month === 12) return "christmas";
-	if (month === 1) return "newyear";
+	if (month === 1 || isSeollal(kst)) return "newyear";
 	return null;
 }
 

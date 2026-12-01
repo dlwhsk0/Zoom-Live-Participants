@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import Admin from "./Logs.tsx";
 import NotFound from "./NotFound.tsx";
+import SeasonSky from "./SeasonSky.tsx";
 import Stats from "./Stats.tsx";
 import { applySeason, applyTheme, readTheme, seasonAt } from "./theme.ts";
 import "./styles.css";
@@ -44,7 +45,6 @@ function adminPath(): string {
 // 전에는 테마 버튼(ThemeToggle)이 뜨면서 저장된 값을 걸었다. 그래서 버튼이
 // 없는 화면 — 로그인, 404 — 에서는 다크로 골라 둔 것이 적용되지 않았다.
 applyTheme(readTheme());
-applySeason(seasonAt(new Date()));
 
 // 화면이 넷뿐이라 라우터를 쓰지 않는다.
 const path = window.location.pathname.replace(/\/+$/, "");
@@ -57,9 +57,15 @@ const screen =
 				? "stats"
 				: "notfound";
 
+// 철 테마는 참가자가 보는 화면에만 건다. 어드민은 일하는 도구라 눈이 내리면
+// 방해만 된다.
+const season = screen === "participants" || screen === "stats" ? seasonAt(new Date()) : null;
+applySeason(season);
+
 createRoot(container).render(
 	<StrictMode>
 		<QueryClientProvider client={queryClient}>
+			<SeasonSky season={season} />
 			{screen === "admin" && <Admin />}
 			{screen === "participants" && <App />}
 			{screen === "stats" && <Stats />}

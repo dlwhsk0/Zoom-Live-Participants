@@ -153,61 +153,203 @@
 }
 
 /*
- * 눈.
+ * 철의 분위기 — 눈·반짝임, 쌓인 눈, 바탕, 아이콘 장식.
  *
- * 점 몇 개를 찍은 배경을 아래로 흘린다. 화면 위에 덮지만 눌리지 않고
- * (pointer-events), 글을 가리지 않을 만큼 옅다.
+ * 떨어지는 것은 캔버스가 그린다(SeasonSky.tsx). 여기서는 그 색과, 움직이지
+ * 않는 것들을 정한다. 어드민에는 걸리지 않는다 — main.tsx 가 참가자가 보는
+ * 화면에서만 data-season 을 단다.
+ *
+ *   --flake       떨어지는 알갱이의 색
+ *   --snow-shade  눈의 그늘. 밝은 바탕에서 흰 눈이 보이게 한다
+ *   --season-bg   화면 바탕. 카드·대화상자의 --bg 는 건드리지 않는다
+ *   --season-glow 화면 위쪽에서 번지는 빛
  */
-:root[data-season="christmas"] body::before {
-	content: "";
-	position: fixed;
-	inset: 0;
-	z-index: 50;
-	pointer-events: none;
-	opacity: 0.55;
-	background-image:
-		radial-gradient(circle, var(--snow) 1.6px, transparent 2.2px),
-		radial-gradient(circle, var(--snow) 1.1px, transparent 1.7px),
-		radial-gradient(circle, var(--snow) 2px, transparent 2.6px);
-	background-size:
-		170px 170px,
-		110px 110px,
-		260px 260px;
-	background-position:
-		20px 0,
-		60px 40px,
-		130px 90px;
-	animation: snow 18s linear infinite;
+:root {
+	--flake: #ffffff;
+	--snow-shade: transparent;
+	--season-bg: var(--bg);
+	--season-glow: transparent;
 }
 
+/* 흰 바탕에는 흰 눈이 안 보인다. 화면을 옅은 겨울 하늘빛으로 물들인다 */
 :root[data-season="christmas"] {
-	/* 흰 바탕에서는 흰 눈이 안 보인다. 푸른 기를 준다 */
-	--snow: #a9c4e6;
+	--snow-shade: #c9d9ec;
+	--season-bg: #dfeaf6;
+	--season-glow: rgb(255 255 255 / 75%);
+}
+
+:root[data-season="newyear"] {
+	--flake: #d9a521;
+	--season-bg: #fffaf0;
+	--season-glow: rgb(245 158 11 / 20%);
 }
 
 @media (prefers-color-scheme: dark) {
 	:root[data-season="christmas"]:not([data-theme="light"]) {
-		--snow: #ffffff;
+		--snow-shade: #7f93b3;
+		--season-bg: #10161f;
+		--season-glow: rgb(255 138 128 / 8%);
+	}
+
+	:root[data-season="newyear"]:not([data-theme="light"]) {
+		--flake: #f5c563;
+		--season-bg: #17140f;
+		--season-glow: rgb(245 197 99 / 16%);
 	}
 }
 
 :root[data-season="christmas"][data-theme="dark"] {
-	--snow: #ffffff;
+	--snow-shade: #7f93b3;
+	--season-bg: #10161f;
+	--season-glow: rgb(255 138 128 / 8%);
 }
 
-@keyframes snow {
-	to {
-		background-position:
-			20px 170px,
-			60px 260px,
-			130px 350px;
-	}
+:root[data-season="newyear"][data-theme="dark"] {
+	--flake: #f5c563;
+	--season-bg: #17140f;
+	--season-glow: rgb(245 197 99 / 16%);
 }
 
-@media (prefers-reduced-motion: reduce) {
-	:root[data-season="christmas"] body::before {
-		animation: none;
-	}
+:root[data-season],
+:root[data-season] body {
+	background: var(--season-bg);
+}
+
+:root[data-season] body {
+	/* 아래의 빛(::before)을 내용 뒤, 바탕 앞에 끼우려면 쌓임 맥락이 필요하다 */
+	position: relative;
+	isolation: isolate;
+}
+
+/* 붙어 다니는 구역 제목은 화면 바탕과 같은 색이어야 띠로 보이지 않는다.
+   크리스마스는 일부러 흰 선반으로 만들므로 아래에서 따로 정한다. */
+:root[data-season="newyear"] .section__title {
+	background: var(--season-bg);
+}
+
+/* 위쪽의 빛. 크리스마스는 눈에 반사된 흰빛, 새해는 해돋이 */
+:root[data-season] body::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto;
+	height: 240px;
+	background: radial-gradient(120% 100% at 50% 0%, var(--season-glow), transparent 70%);
+	pointer-events: none;
+	/* 글자 위에 덮이면 윗줄이 뿌옇게 바랜다 */
+	z-index: -1;
+}
+
+/* 떨어지는 눈·반짝임. 화면 위에 덮지만 눌리지 않는다 */
+.sky {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+/*
+ * 쌓인 눈 (크리스마스).
+ *
+ * 구역 제목을 흰 선반으로 만들고 그 위에 눈을 얹는다. 턱이 있어야 눈이
+ * 떠 있는 줄이 아니라 쌓인 것으로 보인다. 말풍선 위와 화면 맨 아래에도 둔다.
+ */
+:root[data-season="christmas"] .section__title {
+	/* 붙어 있을 때도 눈이 잘리지 않게 그만큼 내려서 붙인다 */
+	top: 10px;
+	margin-top: 12px;
+	padding: 9px 10px 8px;
+	border: 0;
+	border-radius: 10px;
+	box-shadow: 0 1px 2px rgb(20 40 70 / 12%);
+}
+
+:root[data-season="christmas"] .section__title::before,
+:root[data-season="christmas"] .bubble::before {
+	content: "";
+	position: absolute;
+	top: -9px;
+	right: -3px;
+	left: -3px;
+	height: 13px;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath fill='%23b9cbe2' d='M0 10V7C4 3 9 3 13 6C18 9 22 4 28 4C34 4 37 8 43 7C49 6 52 2 59 3C66 4 68 8 75 7C82 6 85 3 91 4C96 5 98 7 100 8V10Z'/%3E%3Cpath fill='%23fff' d='M0 9V6C4 2 9 2 13 5C18 8 22 3 28 3C34 3 37 7 43 6C49 5 52 1 59 2C66 3 68 7 75 6C82 5 85 2 91 3C96 4 98 6 100 7V9Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+	pointer-events: none;
+}
+
+:root[data-season="christmas"] body::after {
+	content: "";
+	position: fixed;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 49;
+	height: calc(34px + env(safe-area-inset-bottom));
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 46' preserveAspectRatio='none'%3E%3Cpath fill='%23b9cbe2' d='M0 46V22q26-14 58-6t64-4 58 9 62-10 58 6 40-3v32z'/%3E%3Cpath fill='%23fff' d='M0 46V26q26-14 58-6t64-4 58 9 62-10 58 6 40-3v28z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+	pointer-events: none;
+}
+
+/* 맨 아래 내용이 눈 더미에 묻히지 않게 비운다 */
+:root[data-season="christmas"] .screen {
+	padding-bottom: calc(48px + env(safe-area-inset-bottom));
+}
+
+/*
+ * 아이콘 장식.
+ *
+ * 사람 아이콘은 그대로 두고 머리 위에 한 겹만 얹는다. 불꽃 단계가 이 앱의
+ * 말버릇이라 철이 바뀌어도 그대로 읽혀야 한다. 크기는 아이콘 글자 크기에
+ * 비례한다 — 타일과 프로필 카드에서 같은 그림이어야 한다.
+ */
+.card__deco {
+	display: none;
+	position: absolute;
+	left: 50%;
+	z-index: 3;
+	pointer-events: none;
+}
+
+/* 나간 사람에게는 얹지 않는다 */
+.card--offline .card__deco,
+.profile__icon--offline .card__deco {
+	display: none !important;
+}
+
+/* 산타 모자. 살짝 비스듬히 */
+:root[data-season="christmas"] .card__deco {
+	display: block;
+	top: -0.3em;
+	width: 0.74em;
+	height: 0.65em;
+	transform: translateX(-46%) rotate(-10deg);
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 28'%3E%3Cpath d='M4 19C5 9 12 3 19 4c5 1 8 5 8 10-3-3-7-4-10-2v7z' fill='%23d32f2f'/%3E%3Cpath d='M4 19C5 9 12 3 19 4c-6 1-10 6-10 15z' fill='%23b71c1c'/%3E%3Crect x='1.5' y='17.5' width='18' height='6.5' rx='3.25' fill='%23fff' stroke='%23c9d9ec' stroke-width='.8'/%3E%3Ccircle cx='27' cy='15' r='3.4' fill='%23fff' stroke='%23c9d9ec' stroke-width='.8'/%3E%3C/svg%3E") center / contain no-repeat;
+	filter: drop-shadow(0 1px 1px rgb(0 0 0 / 25%));
+}
+
+/* 福. 붉은 마름모에 금빛 글자 */
+:root[data-season="newyear"] .card__deco {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	top: -0.42em;
+	width: 0.5em;
+	height: 0.5em;
+	transform: translateX(-50%) rotate(45deg);
+	border-radius: 0.08em;
+	background: #c62828;
+	box-shadow:
+		0 0 0 0.035em #f5c563 inset,
+		0 1px 2px rgb(0 0 0 / 30%);
+}
+
+:root[data-season="newyear"] .card__deco::after {
+	content: "福";
+	transform: rotate(-45deg);
+	font-family: "Apple SD Gothic Neo", "Noto Serif KR", serif;
+	font-size: 0.3em;
+	font-weight: 700;
+	line-height: 1;
+	color: #ffe08a;
 }
 
 * {
@@ -331,12 +473,97 @@ body {
 	color: var(--fg);
 }
 
+/* 윗줄 왼쪽. 오늘 날짜 한 줄 */
+.topbar__date {
+	margin: 0;
+	font-size: 12.5px;
+	color: var(--muted);
+	white-space: nowrap;
+}
+
+/*
+ * 회의 정보 칸.
+ *
+ * 작은 이름표 아래 값. 접속자 수 다음으로 읽히되 그보다 한참 조용해야 한다.
+ */
+.sessioninfo {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 22px;
+	margin: 0 0 16px;
+}
+
+.sessioninfo__cell {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+
+.sessioninfo dt {
+	font-size: 11px;
+	color: var(--muted-weak);
+}
+
+.sessioninfo dd {
+	margin: 0;
+	font-size: 13.5px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 통계로 가는 버튼. 윗줄에서 유일하게 색이 있다 */
+.stats-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: 32px;
+	padding: 0 12px;
+	border-radius: 999px;
+	background: var(--accent);
+	color: var(--bg);
+	font-size: 12px;
+	font-weight: 600;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.stats-link:hover {
+	filter: brightness(1.08);
+}
+
+.stats-link:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.stats-link__icon {
+	width: 15px;
+	height: 15px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+/* 통계 버튼 옆의 테마 버튼은 테두리를 벗긴다. 둘이 같은 무게면 다시
+   "아이콘 둘" 로 보인다 */
+.stats-link + .theme-toggle {
+	width: 32px;
+	height: 32px;
+	border-color: transparent;
+	font-size: 15px;
+}
+
 .header {
 	display: flex;
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 12px 0 18px;
+	padding: 12px 0 12px;
 }
 
 .header__left {

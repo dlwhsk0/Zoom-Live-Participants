@@ -372,15 +372,23 @@ describe("App", () => {
 		expect(html).toContain("화면 테마");
 	});
 
-	it("세션 총 참여 인원을 최상단에 보여준다", () => {
-		expect(html).toContain("누적 4명");
-		// 헤더의 큰 숫자보다 위에 온다
-		expect(html.indexOf("topbar__total")).toBeLessThan(html.indexOf("header__count"));
+	it("세션 총 참여 인원을 접속자 수 아래 칸에 보여준다", () => {
+		const cells = html.slice(html.indexOf("sessioninfo"));
+
+		expect(cells).toContain("누적");
+		expect(cells).toContain("4명");
+		// 큰 숫자가 먼저, 회의 정보는 그 설명이다
+		expect(html.indexOf("header__count")).toBeLessThan(html.indexOf("sessioninfo"));
+	});
+
+	it("윗줄 왼쪽에는 오늘 날짜만 둔다", () => {
+		expect(html).toContain("topbar__date");
+		expect(html).toMatch(/topbar__date">[^<]*요일/);
 	});
 
 	it("회의가 시작된 날짜와 시각을 보여준다", () => {
 		const html = render(snapshot);
-		expect(html).toContain("topbar__started");
+		// 오늘 시작한 회의가 아니라 날짜까지 적는다
 		expect(html).toContain("8월 30일");
 		expect(html).toContain("시작");
 	});
@@ -397,19 +405,21 @@ describe("App", () => {
 	});
 
 	it("회의를 연 사람을 함께 보여준다", () => {
-		expect(html).toContain("현승곤 start~");
+		expect(html).toContain("연 사람");
+		expect(html).toContain("<dd>현승곤</dd>");
 	});
 
 	it("문 연 사람을 모르면 그 부분을 그리지 않는다", () => {
 		// 서버가 늦게 켜져 첫 입장을 놓친 경우다. 목록의 첫 사람을
 		// 문 연 사람이라고 부르면 틀린 사람을 지목하게 된다.
 		const unknown = render({ ...snapshot, openedBy: null });
-		expect(unknown).not.toContain("start~");
+		expect(unknown).not.toContain("연 사람");
 	});
 
 	it("시작 시각을 모르면 아예 그리지 않는다", () => {
 		const html = render({ ...snapshot, startedAt: null });
-		expect(html).not.toContain("topbar__started");
+		expect(html).not.toContain("회의 시작");
+		expect(html).not.toContain("기록 시작");
 	});
 
 	it("나간 사람이 없으면 오프라인 구역을 그리지 않는다", () => {

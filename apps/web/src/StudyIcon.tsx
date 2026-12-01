@@ -10,6 +10,8 @@
  *   3    불이 사람 뒤로 가고 커진다
  *   4    그 불이 파래진다
  */
+const PERSON = "🧑‍💻";
+
 export default function StudyIcon({
 	tier,
 	face,
@@ -35,6 +37,10 @@ export default function StudyIcon({
 				</span>
 			)}
 			<span className="card__person">{face}</span>
+			{/* 철 장식. 크리스마스에는 산타 모자, 새해에는 福 — 무엇을 보일지는
+			    CSS 가 <html data-season> 을 보고 정한다. 평소에는 아무것도 없다.
+			    노트북 앞에 앉은 사람에게만 얹는다. 쉬는 이모지(☕ 😴)에는 머리가 없다. */}
+			{face === PERSON && <span className="card__deco" aria-hidden="true" />}
 			{tier === 2 && (
 				<span className="card__flame" aria-hidden="true">
 					🔥

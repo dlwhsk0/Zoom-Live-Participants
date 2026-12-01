@@ -68,6 +68,34 @@ export function formatSessionStart(at: string | null): string {
 }
 
 /**
+ * 회의 시작 시각을 칸에 들어갈 만큼 짧게.
+ *
+ * 오늘 시작한 회의면 "오후 4:23", 날을 넘겼으면 "8월 30일 오후 4:23".
+ * 대부분은 오늘이라 날짜를 매번 적으면 정작 볼 시각이 묻힌다.
+ */
+export function formatSessionStartShort(at: string | null, now: number): string {
+	if (!at) return "";
+
+	const started = new Date(at);
+	if (Number.isNaN(started.getTime())) return "";
+
+	const time = started.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+	if (started.toDateString() === new Date(now).toDateString()) return time;
+
+	const day = started.toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
+	return `${day} ${time}`;
+}
+
+/** 오늘 날짜를 "12월 1일 화요일" 로. */
+export function formatToday(now: number): string {
+	return new Date(now).toLocaleDateString("ko-KR", {
+		month: "long",
+		day: "numeric",
+		weekday: "long",
+	});
+}
+
+/**
  * 누적 시간을 "4시간 06분" / "23분" 으로.
  *
  * 1분이 안 되면 "0분" 대신 "방금 전". 방금 들어온 사람에게

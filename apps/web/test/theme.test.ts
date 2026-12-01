@@ -31,6 +31,18 @@ describe("기간제 테마", () => {
 		expect(seasonAt(new Date("2027-02-01T03:00:00Z"))).toBeNull();
 	});
 
+	it("설 연휴 사흘에도 새해 테마를 켠다", () => {
+		// 2027년 설은 2월 6일이다
+		expect(seasonAt(new Date("2027-02-05T03:00:00Z"))).toBe("newyear");
+		expect(seasonAt(new Date("2027-02-06T03:00:00Z"))).toBe("newyear");
+		expect(seasonAt(new Date("2027-02-07T03:00:00Z"))).toBe("newyear");
+	});
+
+	it("연휴 앞뒤로는 켜지 않는다", () => {
+		expect(seasonAt(new Date("2027-02-04T03:00:00Z"))).toBeNull();
+		expect(seasonAt(new Date("2027-02-08T03:00:00Z"))).toBeNull();
+	});
+
 	it("달은 한국 시각으로 넘어간다", () => {
 		// 한국 12월 1일 00:30 — UTC 로는 아직 11월 30일이다
 		expect(seasonAt(new Date("2026-11-30T15:30:00Z"))).toBe("christmas");
