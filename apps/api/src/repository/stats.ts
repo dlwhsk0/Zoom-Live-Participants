@@ -272,6 +272,8 @@ export interface DayDetail {
 	/** 그 밤의 첫 입장 / 마지막 퇴장. HH:MM */
 	firstAt: string | null;
 	lastAt: string | null;
+	/** 그날의 시간대별 합계. 하루의 모양을 그리는 데 쓴다. */
+	hours: { hour: number; seconds: number }[];
 }
 
 /**
@@ -308,6 +310,8 @@ export async function getDayDetail(db: Db, date: string): Promise<DayDetail> {
 		totalSeconds: stats.totalSeconds,
 		firstAt: bucket?.firstAt ?? null,
 		lastAt: bucket?.lastAt ?? null,
+		// 그 하루만 센 쪽에서 꺼낸다. 넓게 센 쪽은 앞뒤 날의 시간이 섞여 있다.
+		hours: stats.hours,
 	};
 }
 

@@ -67,6 +67,17 @@ export function formatSessionStart(at: string | null): string {
 	});
 }
 
+/** 통계는 시간 단위로 읽는다. 초까지 보여줄 이유가 없다. */
+export function formatHours(seconds: number): string {
+	if (seconds === 0) return "0";
+	// 30초 남짓 있다 나간 사람이 "0분" 으로 뜨면 고장으로 읽힌다
+	if (seconds < 60) return "1분 미만";
+	if (seconds < 3600) return `${Math.round(seconds / 60)}분`;
+
+	const h = seconds / 3600;
+	return h >= 10 ? `${Math.round(h)}시간` : `${h.toFixed(1)}시간`;
+}
+
 /**
  * 회의 시작 시각을 칸에 들어갈 만큼 짧게.
  *

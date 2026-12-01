@@ -789,6 +789,8 @@ export interface DayDetail {
 	totalSeconds: number;
 	firstAt: string | null;
 	lastAt: string | null;
+	/** 그날의 시간대별 합계. 옛 서버는 주지 않는다. */
+	hours?: HourBucket[];
 }
 
 /** 하루치 참가자 목록. 통계가 아니라 그날의 화면이다. */

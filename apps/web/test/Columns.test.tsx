@@ -33,6 +33,14 @@ describe("세로 막대", () => {
 		expect(html).toContain("가장 붐비는 시간 23 · 100시간");
 	});
 
+	it("막대는 누를 수 있다 — 값을 표로 한 번 더 적지 않는다", () => {
+		const html = render({ items: HOURS, format: (v) => `${v}시간` });
+
+		expect(html).toContain('<button type="button" class="cols__item"');
+		// 처음에는 봉우리가 골라져 있다
+		expect(html.split('aria-pressed="true"').length - 1).toBe(1);
+	});
+
 	it("라벨을 몇 칸마다 적을지 정할 수 있다 — 24칸을 다 적을 수는 없다", () => {
 		const html = render({ items: HOURS, format: String, labelEvery: 3 });
 

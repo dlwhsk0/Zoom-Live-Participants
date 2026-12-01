@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { fetchDay } from "./api.ts";
-import { formatDuration, studyTier } from "./format.ts";
+import { formatDuration, formatHours as statHours, studyTier } from "./format.ts";
 import StudyIcon from "./StudyIcon.tsx";
 
 /**
@@ -30,12 +30,59 @@ export default function DayView({ date }: { date: string }) {
 		return <p className="empty">그날은 아무도 없었습니다</p>;
 	}
 
+	const hourly = data.hours ?? [];
+	const peakHour = [...hourly].sort((x, y) => y.seconds - x.seconds)[0];
+
 	return (
 		<>
-			<p className="day__meta">
-				{`${data.people.length}명 · 동시 최대 ${data.peak}명`}
-				{data.firstAt && data.lastAt && ` · ${data.firstAt}~${data.lastAt}`}
-			</p>
+			{/* 기간 화면과 같은 틀이다 — 큰 숫자 하나, 딸린 값은 칸으로 */}
+			<header className="statsum">
+				<p className="statsum__label">이날 함께 공부한 시간</p>
+				<p className="statsum__main">
+					<span className="statsum__value">{statHours(data.totalSeconds)}</span>
+				</p>
+				<dl className="sessioninfo">
+					<div className="sessioninfo__cell">
+						<dt>참여</dt>
+						<dd>{`${data.people.length}명`}</dd>
+					</div>
+					<div className="sessioninfo__cell">
+						<dt>동시 최대</dt>
+						<dd>{`${data.peak}명`}</dd>
+					</div>
+					{data.firstAt && (
+						<div className="sessioninfo__cell">
+							<dt>첫 입장</dt>
+							<dd>{data.firstAt}</dd>
+						</div>
+					)}
+					{data.lastAt && (
+						<div className="sessioninfo__cell">
+							<dt>마지막 퇴장</dt>
+							<dd>{data.lastAt}</dd>
+						</div>
+					)}
+				</dl>
+			</header>
+
+			{/* 그날의 모양. 옛 서버는 시간대를 주지 않는다 — 없으면 그리지 않는다 */}
+			{peakHour && peakHour.seconds > 0 && (
+				<div className="cols cols--mini" role="img" aria-label={`가장 붐빈 시간 ${peakHour.hour}시`}>
+					{hourly.map((h) => (
+						<div className="cols__item" key={h.hour}>
+							<span
+								className={h.hour === peakHour.hour ? "cols__bar cols__bar--peak" : "cols__bar"}
+								style={{ height: `${Math.max((h.seconds / peakHour.seconds) * 100, h.seconds > 0 ? 3 : 0)}%` }}
+							/>
+							<span className="cols__label">{h.hour % 6 === 0 ? h.hour : ""}</span>
+						</div>
+					))}
+				</div>
+			)}
+
+			<h3 className="stats__title stats__title--gap">
+				이날 온 사람<span className="stats__hint">오래 있은 순</span>
+			</h3>
 
 			<ul className="grid">
 				{data.people.map((person) => {

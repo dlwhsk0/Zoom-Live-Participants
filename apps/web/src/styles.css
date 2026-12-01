@@ -3167,7 +3167,8 @@ body {
 	display: flex;
 	align-items: flex-end;
 	gap: 2px;
-	height: 150px;
+	/* 그래프 셋이 화면 한 장에 들어와야 서로 견줄 수 있다 */
+	height: 96px;
 	margin-top: 14px;
 }
 
@@ -3589,4 +3590,229 @@ body {
 	.switch::after {
 		transition: none;
 	}
+}
+
+/* ── 통계 화면 ────────────────────────────────
+ *
+ * 요약은 큰 숫자 하나와 작은 칸들, 그 아래 랭킹, 그래프 순이다. 같은 숫자를
+ * 두 번 적지 않고, 딸린 값은 접속 현황과 같은 칸(.sessioninfo)을 쓴다.
+ */
+.statsbar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 14px 0 6px;
+}
+
+.statsbar__back {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 36px;
+	margin-left: -10px;
+	color: var(--muted);
+	font-size: 24px;
+	line-height: 1;
+	text-decoration: none;
+}
+
+.statsbar__back:hover {
+	color: var(--fg);
+}
+
+.statsbar__title {
+	margin: 0;
+	font-size: 22px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.statsum {
+	padding: 16px 0 2px;
+}
+
+.statsum__label {
+	margin: 0;
+	font-size: 12.5px;
+	color: var(--muted);
+}
+
+.statsum__main {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 10px;
+	margin: 2px 0 12px;
+}
+
+.statsum__value {
+	font-size: 38px;
+	font-weight: 700;
+	line-height: 1.15;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+}
+
+.statsum__diff {
+	font-size: 12.5px;
+	font-weight: 700;
+	color: var(--muted);
+	white-space: nowrap;
+}
+
+.statsum__diff--up {
+	color: var(--online);
+}
+
+.statsum__diff--down {
+	color: var(--over-fg);
+}
+
+.statsum__prev {
+	font-size: 11.5px;
+	color: var(--muted-weak);
+	white-space: nowrap;
+}
+
+/* 구역 제목 옆의 한마디. 무엇을 보는 그림인지 */
+.stats__title {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.stats__hint {
+	font-size: 11px;
+	font-weight: 400;
+	letter-spacing: 0;
+	color: var(--muted-weak);
+}
+
+/* 기간 지름길 */
+.pick {
+	flex-wrap: wrap;
+}
+
+.pick__presets {
+	display: flex;
+	flex-basis: 100%;
+	gap: 6px;
+}
+
+.range__chip {
+	min-height: 32px;
+	padding: 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.range__chip--on {
+	border-color: var(--fg);
+	background: var(--fg);
+	color: var(--bg);
+	font-weight: 600;
+}
+
+/* 날짜: 읽히는 글자 위에 투명한 달력 입력을 겹친다 */
+.daynav__center {
+	position: relative;
+	min-height: 38px;
+	border-radius: 10px;
+	background: var(--field);
+	cursor: pointer;
+}
+
+.daynav__text {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.daynav__center .daynav__field {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.daynav__center:focus-within {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* 랭킹: 1등에 견준 막대와 내 줄 */
+.rank__meter {
+	display: block;
+	height: 4px;
+	margin-top: 4px;
+	border-radius: 2px;
+	background: var(--field);
+}
+
+.rank__meterFill {
+	display: block;
+	height: 100%;
+	border-radius: 2px;
+	background: var(--accent);
+}
+
+.rank__row--me {
+	margin: 0 -8px;
+	padding-inline: 10px;
+	width: calc(100% + 16px);
+	border-bottom-color: transparent;
+	border-radius: 12px;
+	background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+}
+
+.rank__me {
+	margin-left: 4px;
+	color: var(--muted);
+	font-size: 11px;
+	font-weight: 400;
+}
+
+.rank__gap {
+	margin-left: 6px;
+	white-space: nowrap;
+}
+
+/* 막대는 누를 수 있다 */
+button.cols__item {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+button.cols__item:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.cols__label--on {
+	color: var(--fg);
+	font-weight: 700;
+}
+
+/* 하루 보기의 작은 시간대 그림 */
+.cols--mini {
+	height: 52px;
+	margin-top: 4px;
+}
+
+.statsbar__back:focus-visible,
+.range__chip:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
 }

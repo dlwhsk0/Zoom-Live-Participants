@@ -1,8 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { fetchStats, type PersonStat, type Stats as StatsData } from "./api.ts";
-import { studyTier } from "./format.ts";
+import {
+	fetchPresence,
+	fetchStats,
+	type PersonStat,
+	type Stats as StatsData,
+} from "./api.ts";
+import { formatHours, studyTier } from "./format.ts";
 import Columns from "./Columns.tsx";
 import DayView from "./DayView.tsx";
 import PersonDialog from "./PersonDialog.tsx";
@@ -12,25 +17,29 @@ import ThemeToggle from "./ThemeToggle.tsx";
 /**
  * 최상위 셋. 무엇을 고르느냐가 다르다.
  *
- *   스냅샷   날짜 하나       그날의 참가자 목록
- *   기간별   시작일~종료일   그 기간의 통계
- *   월별     달 하나         그 달의 통계
+ *   하루   날짜 하나       그날의 참가자 목록
+ *   기간   시작일~종료일   그 기간의 통계
+ *   월     달 하나         그 달의 통계
  *
- * 미리 정한 보기(4주·8주…)를 고르게 하지 않는다. 보고 싶은 기간은 사람마다
- * 다르고, 고정 보기는 늘 어긋난다.
+ * 기간은 날짜 두 개로 고른다. 보고 싶은 기간은 사람마다 달라서 고정 보기만
+ * 두면 늘 어긋난다. 7일·14일·30일 칩은 그 날짜 칸을 채워 주는 지름길일 뿐
+ * 이고, 채운 뒤에 날짜를 고쳐도 된다.
  */
 type Mode = "day" | "range" | "month";
 
 const MODES: { id: Mode; label: string }[] = [
-	{ id: "day", label: "스냅샷" },
-	{ id: "range", label: "기간별" },
-	{ id: "month", label: "월별" },
+	{ id: "day", label: "하루" },
+	{ id: "range", label: "기간" },
+	{ id: "month", label: "월" },
 ];
 
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 const MEDAL = ["🥇", "🥈", "🥉"];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 기간 지름길. 오늘을 포함해 며칠인가. */
+const PRESETS = [7, 14, 30];
 
 /** 한국 시간 기준 오늘. */
 function today(): string {
@@ -51,21 +60,19 @@ function monthRange(month: string): { from: string; to: string } {
 	return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
 }
 
-/** 통계는 시간 단위로 읽는다. 초까지 보여줄 이유가 없다. */
-export function hours(seconds: number): string {
-	if (seconds === 0) return "0";
-	// 30초 남짓 있다 나간 사람이 "0분" 으로 뜨면 고장으로 읽힌다
-	if (seconds < 60) return "1분 미만";
-	if (seconds < 3600) return `${Math.round(seconds / 60)}분`;
-
-	const h = seconds / 3600;
-	return h >= 10 ? `${Math.round(h)}시간` : `${h.toFixed(1)}시간`;
-}
+/** 통계는 시간 단위로 읽는다. 구현은 format.ts — 하루 보기도 같이 쓴다. */
+export const hours = formatHours;
 
 /** 09-08 (월) */
 export function dayLabel(date: string): string {
 	const d = new Date(`${date}T00:00:00Z`);
 	return `${date.slice(5)} (${WEEKDAY[d.getUTCDay()] ?? ""})`;
+}
+
+/** 12월 1일 화요일 */
+function longDay(date: string): string {
+	const d = new Date(`${date}T00:00:00Z`);
+	return `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 ${WEEKDAY[d.getUTCDay()] ?? ""}요일`;
 }
 
 /**
@@ -78,49 +85,18 @@ function periodLabel(key: string): string {
 	return key.length === 7 ? `${Number(key.slice(5))}월` : key.slice(5);
 }
 
-function Bar({
-	label,
-	value,
-	max,
-	suffix,
-	note,
-	dim,
-}: {
-	label: string;
-	value: number;
-	max: number;
-	suffix?: string;
-	note?: string;
-	dim?: boolean;
-}) {
-	return (
-		<li className={dim ? "chart__row chart__row--dim" : "chart__row"}>
-			<span className="chart__label">{label}</span>
-			<span className="chart__track">
-				<span
-					className="chart__fill"
-					style={{ width: `${max > 0 ? (value / max) * 100 : 0}%` }}
-				/>
-			</span>
-			<span className="chart__value">
-				{hours(value)}
-				{suffix && <span className="chart__suffix">{suffix}</span>}
-			</span>
-			{note && <span className="chart__note">{note}</span>}
-		</li>
-	);
-}
-
-
-
-/** 지난 7일과 그 앞 7일. 늘었으면 위, 줄었으면 아래. */
-function WeekCard({ week }: { week: StatsData["comparison"] | undefined }) {
+/**
+ * 직전 같은 길이의 기간과 견준 것. 늘었으면 위, 줄었으면 아래.
+ *
+ * 큰 숫자 옆에 붙는다. 전에는 같은 숫자를 카드에 한 번 더 적고 거기에
+ * 달았는데, 숫자가 둘이면 서로 다른 값인 줄 안다.
+ */
+function Delta({ week, days }: { week: StatsData["comparison"] | undefined; days: number }) {
 	// 웹은 즉시 배포되고 API 는 수동이다. 그 사이에 옛 응답이 올 수 있으므로
 	// 없는 필드를 읽고 화면 전체가 죽는 일은 없어야 한다.
 	if (!week) return null;
 
 	const { current: recent, previous } = week;
-
 	if (recent.seconds === 0 && previous.seconds === 0) return null;
 
 	const diff = previous.seconds > 0
@@ -131,18 +107,14 @@ function WeekCard({ week }: { week: StatsData["comparison"] | undefined }) {
 	const flat = diff === 0;
 
 	return (
-		<div className="week">
-			<div className="week__main">
-				<p className="week__label">이 기간</p>
-				<p className="week__value">{hours(recent.seconds)}</p>
-			</div>
-			<p
+		<>
+			<span
 				className={
 					diff === null || flat
-						? "week__diff"
+						? "statsum__diff"
 						: up
-							? "week__diff week__diff--up"
-							: "week__diff week__diff--down"
+							? "statsum__diff statsum__diff--up"
+							: "statsum__diff statsum__diff--down"
 				}
 			>
 				{diff === null
@@ -150,80 +122,111 @@ function WeekCard({ week }: { week: StatsData["comparison"] | undefined }) {
 					: flat
 						? "직전과 같음"
 						: `${up ? "▲" : "▼"} ${Math.abs(diff)}%`}
-				{previous.seconds > 0 && (
-					<span className="week__prev">{`직전 같은 기간 ${hours(previous.seconds)}`}</span>
-				)}
-			</p>
-		</div>
+			</span>
+			{previous.seconds > 0 && (
+				<span className="statsum__prev">{`직전 ${days}일 ${hours(previous.seconds)}`}</span>
+			)}
+		</>
 	);
 }
 
-/** 처음에 보여줄 인원. 76명을 다 펼치면 아래 구역들이 화면 밖으로 밀린다. */
-const RANK_PREVIEW = 10;
+/**
+ * 처음에 보여줄 인원.
+ *
+ * 랭킹이 요약 바로 아래로 올라왔다. 여기서 길게 펼치면 그 아래 그래프들이
+ * 다시 화면 밖으로 밀린다 — 위쪽 다섯과 내 줄이면 첫 화면으로 충분하다.
+ */
+const RANK_PREVIEW = 5;
 
 export function Ranking({
 	people,
 	onOpen,
+	me,
 }: {
 	people: PersonStat[];
 	onOpen: (person: PersonStat) => void;
+	/** 보는 사람의 이름. 접속 현황이 접속 IP 로 짐작한 것이라 없을 수 있다. */
+	me?: string | null;
 }) {
 	const [expanded, setExpanded] = useState(false);
 
 	if (people.length === 0) return <p className="empty">기록이 없습니다</p>;
 
-	const shown = expanded ? people : people.slice(0, RANK_PREVIEW);
-	const rest = people.length - shown.length;
+	const top = people[0]?.seconds ?? 0;
+	const myIndex = me ? people.findIndex((p) => p.displayName === me) : -1;
+
+	const shownCount = expanded ? people.length : Math.min(RANK_PREVIEW, people.length);
+	const rows = people.slice(0, shownCount).map((person, index) => ({ person, index }));
+	// 내가 접힌 쪽에 있으면 내 줄만 따로 꺼내 붙인다. 몇 등인지 보려고
+	// 전부 펼쳐서 찾게 하지 않는다.
+	const mine = people[myIndex];
+	if (mine && myIndex >= shownCount) rows.push({ person: mine, index: myIndex });
 
 	return (
 		<>
-		<ol className="rank">
-			{shown.map((person, index) => {
-				const average = person.days > 0 ? person.seconds / person.days : 0;
-				const tier = studyTier(average);
+			<ol className="rank">
+				{rows.map(({ person, index }) => {
+					const average = person.days > 0 ? person.seconds / person.days : 0;
+					const tier = studyTier(average);
+					const isMe = index === myIndex;
+					const above = people[index - 1];
 
-				return (
-					<li key={person.displayName}>
-						<button
-							type="button"
-							className="rank__row"
-							onClick={() => onOpen(person)}
-						>
-							<span className="rank__place">
-								{MEDAL[index] ?? index + 1}
-							</span>
-							<StudyIcon
-								tier={tier}
-								face="🧑‍💻"
-								label={`하루 평균 ${hours(average)}`}
-								small
-							/>
-							<span className="rank__body">
-								<span className="rank__name">{person.displayName}</span>
-								<span className="rank__meta">
-									{`${person.days}일 · 하루 ${hours(average)}`}
-									{person.streakAlive === true && person.streak >= 2 && (
-										<span className="rank__streak">
-											{`🔥 ${person.streak}일 연속`}
-										</span>
-									)}
+					return (
+						<li key={person.displayName}>
+							<button
+								type="button"
+								className={isMe ? "rank__row rank__row--me" : "rank__row"}
+								onClick={() => onOpen(person)}
+							>
+								<span className="rank__place">{MEDAL[index] ?? index + 1}</span>
+								<StudyIcon
+									tier={tier}
+									face="🧑‍💻"
+									label={`하루 평균 ${hours(average)}`}
+									small
+								/>
+								<span className="rank__body">
+									<span className="rank__name">
+										{person.displayName}
+										{isMe && <span className="rank__me">(나)</span>}
+									</span>
+									<span className="rank__meta">
+										{`${person.days}일 · 하루 ${hours(average)}`}
+										{person.streakAlive === true && person.streak >= 2 && (
+											<span className="rank__streak">
+												{`🔥 ${person.streak}일 연속`}
+											</span>
+										)}
+										{/* 바로 위와의 차이. 내 줄에만 적는다 — 전부에 적으면 숫자투성이가 된다 */}
+										{isMe && above && above.seconds > person.seconds && (
+											<span className="rank__gap">
+												{`${index}등까지 ${hours(above.seconds - person.seconds)}`}
+											</span>
+										)}
+									</span>
+									{/* 1등에 견준 길이. 숫자를 읽지 않아도 누가 얼마나 앞서는지 보인다 */}
+									<span className="rank__meter" aria-hidden="true">
+										<span
+											className="rank__meterFill"
+											style={{ width: `${top > 0 ? Math.max((person.seconds / top) * 100, 2) : 0}%` }}
+										/>
+									</span>
 								</span>
-							</span>
-							<span className="rank__total">{hours(person.seconds)}</span>
-						</button>
-					</li>
-				);
-			})}
-		</ol>
-		{rest > 0 && (
-			<button
-				type="button"
-				className="rank__more"
-				onClick={() => setExpanded(true)}
-			>
-				{`${rest}명 더 보기`}
-			</button>
-		)}
+								<span className="rank__total">{hours(person.seconds)}</span>
+							</button>
+						</li>
+					);
+				})}
+			</ol>
+			{!expanded && people.length > RANK_PREVIEW && (
+				<button
+					type="button"
+					className="rank__more"
+					onClick={() => setExpanded(true)}
+				>
+					{`${people.length}명 모두 보기`}
+				</button>
+			)}
 		</>
 	);
 }
@@ -270,7 +273,10 @@ function DayPicker({
 				←
 			</button>
 
-			<div className="daynav__center">
+			{/* 읽히는 날짜를 보여주고, 그 위에 투명한 달력 입력을 겹친다.
+			    "12/01/2026" 같은 브라우저 표기는 요일이 없고 나라마다 순서가 다르다. */}
+			<label className="daynav__center">
+				<span className="daynav__text">{value ? longDay(value) : "날짜 고르기"}</span>
 				<input
 					type="date"
 					className="daynav__field"
@@ -278,12 +284,17 @@ function DayPicker({
 					min={withRecords[0]}
 					max={withRecords[withRecords.length - 1]}
 					onChange={(event) => onChange(event.target.value)}
+					// 데스크톱에서는 눌러도 달력이 안 열리고 글자 칸만 잡힌다
+					onClick={(event) => {
+						try {
+							event.currentTarget.showPicker?.();
+						} catch {
+							// 지원하지 않거나 막힌 환경이면 브라우저 기본 동작에 맡긴다
+						}
+					}}
 					aria-label="날짜"
 				/>
-				<span className="daynav__weekday">
-					{value ? dayLabel(value).slice(-3) : ""}
-				</span>
-			</div>
+			</label>
 
 			<button
 				type="button"
@@ -299,75 +310,79 @@ function DayPicker({
 }
 
 function Periods({ buckets }: { buckets: StatsData["weeks"] }) {
-	const withRecords = buckets.filter((b) => b.seconds > 0);
+	if (!buckets.some((b) => b.seconds > 0)) return <p className="empty">기록이 없습니다</p>;
 
-	if (withRecords.length === 0) return <p className="empty">기록이 없습니다</p>;
-
+	// 값을 표로 한 번 더 적지 않는다. 막대를 누르면 그 칸의 값이 아래에 뜬다.
 	return (
-		<>
-			<Columns
-				items={buckets.map((b) => ({
-					key: b.key,
-					label: periodLabel(b.key),
-					value: b.seconds,
-				}))}
-				format={hours}
-				labelEvery={buckets.length > 8 ? 2 : 1}
-				peakLabel="가장 많았던"
-			/>
-
-			<ul className="facts">
-				{[...withRecords].reverse().map((b) => (
-					<li key={b.key} className="facts__row">
-						<span className="facts__label">{periodLabel(b.key)}</span>
-						<span className="facts__value">{hours(b.seconds)}</span>
-						<span className="facts__note">
-							{`${b.people}명 · 하루 ${hours(b.seconds / Math.max(b.activeDays, 1))}`}
-						</span>
-					</li>
-				))}
-			</ul>
-		</>
+		<Columns
+			items={buckets.map((b) => ({
+				key: b.key,
+				label: periodLabel(b.key),
+				value: b.seconds,
+				note: b.seconds > 0 ? `${b.people}명` : undefined,
+			}))}
+			format={hours}
+			labelEvery={buckets.length > 8 ? 2 : 1}
+			peakLabel="가장 많았던"
+		/>
 	);
 }
 
 export function Summary({ data }: { data: StatsData }) {
 	const busiest = [...data.hours].sort((a, b) => b.seconds - a.seconds)[0];
+	const dayCount = Math.max(data.days.length, 1);
+	const activeDays = data.days.filter((d) => d.seconds > 0).length;
 
 	return (
-		<>
-			<header className="header">
-				<p className="header__label">{`${data.from} ~ ${data.to}`}</p>
-				<p className="header__count">
-					{hours(data.totalSeconds)}
-					<span className="header__unit">누적</span>
-				</p>
-				<p className="header__meta">
-					{`${data.totalPeople}명 참여`}
-					{busiest && busiest.seconds > 0 && ` · 붐비는 시간 ${busiest.hour}시`}
-				</p>
-			</header>
+		<header className="statsum">
+			<p className="statsum__label">{`${dayCount}일 동안 함께 공부한 시간`}</p>
+			<p className="statsum__main">
+				<span className="statsum__value">{hours(data.totalSeconds)}</span>
+				<Delta week={data.comparison} days={dayCount} />
+			</p>
 
-			<WeekCard week={data.comparison} />
-
-			{data.typicalStart && data.typicalEnd && (
-				<p className="stats__typical">
-					{`보통 ${data.typicalStart} 에 시작해서 ${
-						// 끝이 시작보다 이르면 자정을 넘긴 것이다
-						data.typicalEnd < data.typicalStart ? "다음날 " : ""
-					}${data.typicalEnd} 에 끝납니다`}
-				</p>
-			)}
-		</>
+			{/* 딸린 값은 접속 현황과 같은 작은 칸으로. 모르는 것은 칸째로 뺀다 */}
+			<dl className="sessioninfo">
+				<div className="sessioninfo__cell">
+					<dt>참여</dt>
+					<dd>{`${data.totalPeople}명`}</dd>
+				</div>
+				{activeDays > 0 && (
+					<div className="sessioninfo__cell">
+						<dt>하루 평균</dt>
+						<dd>{hours(data.totalSeconds / activeDays)}</dd>
+					</div>
+				)}
+				{busiest && busiest.seconds > 0 && (
+					<div className="sessioninfo__cell">
+						<dt>붐비는 시간</dt>
+						<dd>{`${busiest.hour}시`}</dd>
+					</div>
+				)}
+				{data.typicalStart && data.typicalEnd && (
+					<div className="sessioninfo__cell">
+						<dt>보통</dt>
+						<dd>
+							{`${data.typicalStart} ~ ${
+								// 끝이 시작보다 이르면 자정을 넘긴 것이다
+								data.typicalEnd < data.typicalStart ? "다음날 " : ""
+							}${data.typicalEnd}`}
+						</dd>
+					</div>
+				)}
+			</dl>
+		</header>
 	);
 }
 
 function Body({
 	data,
 	onOpen,
+	me,
 }: {
 	data: StatsData;
 	onOpen: (person: PersonStat) => void;
+	me: string | null;
 }) {
 	// 기간이 길면 날짜 하나하나가 너무 잘다. 칸 수가 감당할 만한 단위를 고른다.
 	const span = data.days.length;
@@ -383,13 +398,22 @@ function Body({
 
 	return (
 		<>
+			{/* 랭킹이 먼저다. 통계를 여는 사람이 가장 먼저 찾는 것이 자기 자리다 */}
+			<h3 className="stats__title">
+				랭킹<span className="stats__hint">누르면 날짜별 기록</span>
+			</h3>
+			<Ranking people={data.people} onOpen={onOpen} me={me} />
+
+			<h3 className="stats__title stats__title--gap">
+				{span <= 45 ? "날짜별" : span <= 200 ? "주별" : "월별"}
+				<span className="stats__hint">막대를 누르면 그 칸의 값</span>
+			</h3>
 			<Periods buckets={buckets} />
 
-			<h3 className="stats__title stats__title--gap">랭킹</h3>
-			<Ranking people={data.people} onOpen={onOpen} />
-
 			{/* 하루의 모양. 24칸이라 라벨은 세 시간마다 */}
-			<h3 className="stats__title stats__title--gap">시간대</h3>
+			<h3 className="stats__title stats__title--gap">
+				시간대<span className="stats__hint">하루 중 언제 모이나</span>
+			</h3>
 			<Columns
 				items={data.hours.map((h) => ({
 					key: String(h.hour),
@@ -401,7 +425,9 @@ function Body({
 				peakLabel="가장 붐비는 시간"
 			/>
 
-			<h3 className="stats__title stats__title--gap">요일</h3>
+			<h3 className="stats__title stats__title--gap">
+				요일<span className="stats__hint">하루 평균</span>
+			</h3>
 			<Columns
 				items={weekdayAvg.map((w) => ({
 					key: String(w.weekday),
@@ -455,6 +481,16 @@ export default function Stats() {
 				? monthRange(month)
 				: { from, to };
 
+	// 누가 나인지는 접속 현황이 안다(접속 IP 로 짐작한다). 같은 캐시를 쓴다.
+	// 회의에 들어와 있을 때만 알 수 있고, 못 받아도 랭킹은 그대로 선다.
+	const presence = useQuery({
+		queryKey: ["presence"],
+		queryFn: fetchPresence,
+		staleTime: 60 * 1000,
+		retry: false,
+	});
+	const me = presence.data?.participants.find((p) => p.isYou)?.displayName ?? null;
+
 	const { data, isPending, isError, error } = useQuery({
 		queryKey: ["stats", asked.from, asked.to],
 		queryFn: () => fetchStats(asked.from, asked.to),
@@ -464,27 +500,30 @@ export default function Stats() {
 
 	return (
 		<main className="screen">
-			<div className="topbar">
-				<a className="topbar__back" href="/">
-					← 접속 현황
+			<div className="statsbar">
+				<a className="statsbar__back" href="/" aria-label="접속 현황으로">
+					<span aria-hidden="true">‹</span>
 				</a>
+				<h1 className="statsbar__title">통계</h1>
 				<div className="topbar__actions">
 					<ThemeToggle />
 				</div>
 			</div>
 
-			<nav className="tabs">
+			<div className="subtabs" role="tablist" aria-label="보기">
 				{MODES.map((m) => (
 					<button
 						key={m.id}
 						type="button"
-						className={mode === m.id ? "tab tab--on" : "tab"}
+						role="tab"
+						aria-selected={mode === m.id}
+						className={mode === m.id ? "subtab subtab--on" : "subtab"}
 						onClick={() => setMode(m.id)}
 					>
 						{m.label}
 					</button>
 				))}
-			</nav>
+			</div>
 
 			{mode === "range" && (
 				<div className="pick">
@@ -506,6 +545,26 @@ export default function Stats() {
 						onChange={(event) => setTo(event.target.value)}
 						aria-label="종료일"
 					/>
+					<div className="pick__presets">
+						{PRESETS.map((days) => {
+							const start = shiftDays(today(), -(days - 1));
+							const on = from === start && to === today();
+							return (
+								<button
+									key={days}
+									type="button"
+									className={on ? "range__chip range__chip--on" : "range__chip"}
+									aria-pressed={on}
+									onClick={() => {
+										setFrom(start);
+										setTo(today());
+									}}
+								>
+									{`${days}일`}
+								</button>
+							);
+						})}
+					</div>
 				</div>
 			)}
 
@@ -536,7 +595,7 @@ export default function Stats() {
 			{data && mode !== "day" && (
 				<>
 					<Summary data={data} />
-					<Body data={data} onOpen={setSelected} />
+					<Body data={data} onOpen={setSelected} me={me} />
 				</>
 			)}
 

@@ -96,12 +96,12 @@ describe("통계 화면", () => {
 			totalPeople: 3,
 		});
 
-		expect(html).toContain("스냅샷");
-		expect(html).toContain("기간별");
-		expect(html).toContain("월별");
+		expect(html).toContain(">하루<");
+		expect(html).toContain(">기간<");
+		expect(html).toContain(">월<");
 		// 통계 쪽 내용은 그 탭을 골라야 나온다
 		expect(html).not.toContain("랭킹");
-		// 미리 정한 보기를 고르게 하지 않는다
+		// 기간 지름길도 기간 탭에서만 나온다
 		expect(html).not.toContain("range__chip");
 	});
 
@@ -115,8 +115,10 @@ describe("통계 화면", () => {
 			totalPeople: 3,
 		});
 
-		expect(html).toContain("붐비는 시간 22시");
-		expect(html).toContain("21:00");
+		expect(html).toContain("<dt>붐비는 시간</dt><dd>22시</dd>");
+		expect(html).toContain("21:00 ~ 23:00");
+		// 큰 숫자는 한 번만 나온다. 전에는 카드에 같은 값을 또 적었다
+		expect(html.split("2.0시간").length - 1).toBe(1);
 	});
 
 	it("처음에는 스냅샷을 보여준다 — 처음에 물어본 것이 그쪽이다", () => {
@@ -188,8 +190,9 @@ describe("통계 화면", () => {
 			},
 		});
 
-		expect(html).toContain("이 기간");
+		expect(html).toContain("statsum__diff--up");
 		expect(html).toContain("10%");
+		expect(html).toContain("10시간");
 	});
 
 	it("견줄 앞 기간이 없으면 그렇다고 말한다", () => {
@@ -202,13 +205,13 @@ describe("통계 화면", () => {
 		});
 
 		expect(html).toContain("견줄 앞 기간 없음");
-		expect(html).not.toContain("직전 같은 기간");
+		expect(html).not.toContain("statsum__prev");
 	});
 
 	it("기록이 없어도 화면이 선다", () => {
 		const html = render(EMPTY);
 
-		expect(html).toContain("스냅샷");
+		expect(html).toContain(">하루<");
 		expect(renderSummary(EMPTY)).not.toContain("붐비는 시간");
 		expect(renderRanking([])).toContain("기록이 없습니다");
 	});
@@ -228,29 +231,60 @@ describe("긴 목록", () => {
 		);
 	}
 
-	it("랭킹을 10명까지만 펼친다 — 다 그리면 아래 구역이 화면 밖으로 밀린다", () => {
+	it("랭킹을 5명까지만 펼친다 — 다 그리면 아래 구역이 화면 밖으로 밀린다", () => {
 		const html = renderToString(
 			createElement(Ranking, { people: many(76), onOpen: () => {} }),
 		);
 
 		expect(html).toContain("사람0");
-		expect(html).toContain("사람9");
-		expect(html).not.toContain("사람10");
-		expect(html).toContain("66명 더 보기");
+		expect(html).toContain("사람4");
+		expect(html).not.toContain("사람5<");
+		expect(html).toContain("76명 모두 보기");
 	});
 
-	it("열 명 이하면 더 보기를 두지 않는다", () => {
+	it("내가 접힌 쪽에 있으면 내 줄만 따로 꺼내 보여준다", () => {
+		const html = renderToString(
+			createElement(Ranking, { people: many(76), onOpen: () => {}, me: "사람40" }),
+		);
+
+		expect(html).toContain("rank__row--me");
+		expect(html).toContain("사람40");
+		// 41등이다. 바로 위와의 차이를 적는다
+		expect(html).toContain(">41<");
+		expect(html).toContain("40등까지");
+		// 그 사이 사람들은 여전히 접혀 있다
+		expect(html).not.toContain("사람20");
+	});
+
+	it("누가 나인지 모르면 내 줄을 만들지 않는다", () => {
+		const html = renderToString(
+			createElement(Ranking, { people: many(8), onOpen: () => {} }),
+		);
+
+		expect(html).not.toContain("rank__row--me");
+	});
+
+	it("1등에 견준 막대를 깐다", () => {
+		const html = renderToString(
+			createElement(Ranking, { people: many(2), onOpen: () => {} }),
+		);
+
+		expect(html).toContain("width:100%");
+		expect(html).toContain("width:50%");
+	});
+
+	it("다섯 명 이하면 모두 보기를 두지 않는다", () => {
 		const html = renderToString(
 			createElement(Ranking, { people: many(4), onOpen: () => {} }),
 		);
 
-		expect(html).not.toContain("더 보기");
+		expect(html).not.toContain("모두 보기");
 	});
 
-	it("스냅샷이 기간별보다 먼저 온다 — 처음에 물어본 것이 그쪽이다", () => {
+	it("하루가 기간보다 먼저 온다 — 처음에 물어본 것이 그쪽이다", () => {
 		const html = render({ ...EMPTY, people: many(3) });
 
-		expect(html.indexOf("스냅샷")).toBeLessThan(html.indexOf("기간별"));
+		expect(html.indexOf(">하루<")).toBeLessThan(html.indexOf(">기간<"));
 	});
 
 	it("스냅샷에서는 통계 그림을 그리지 않는다 — 그날의 화면이다", () => {
