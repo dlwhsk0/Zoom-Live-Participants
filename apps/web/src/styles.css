@@ -479,6 +479,8 @@ body {
 	font-size: 12.5px;
 	color: var(--muted);
 	white-space: nowrap;
+	/* 분이 바뀔 때 글자 폭이 달라져 옆이 밀리지 않게 */
+	font-variant-numeric: tabular-nums;
 }
 
 /*
@@ -501,13 +503,13 @@ body {
 }
 
 .sessioninfo dt {
-	font-size: 11px;
+	font-size: 10.5px;
 	color: var(--muted-weak);
 }
 
 .sessioninfo dd {
 	margin: 0;
-	font-size: 13.5px;
+	font-size: 12.5px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 	overflow: hidden;

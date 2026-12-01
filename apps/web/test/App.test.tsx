@@ -381,9 +381,9 @@ describe("App", () => {
 		expect(html.indexOf("header__count")).toBeLessThan(html.indexOf("sessioninfo"));
 	});
 
-	it("윗줄 왼쪽에는 오늘 날짜만 둔다", () => {
+	it("윗줄 왼쪽에는 지금 날짜와 시각을 둔다", () => {
 		expect(html).toContain("topbar__date");
-		expect(html).toMatch(/topbar__date">[^<]*요일/);
+		expect(html).toMatch(/topbar__date">[^<]*요일 오[전후] \d{1,2}:\d{2}/);
 	});
 
 	it("회의가 시작된 날짜와 시각을 보여준다", () => {

@@ -86,13 +86,20 @@ export function formatSessionStartShort(at: string | null, now: number): string 
 	return `${day} ${time}`;
 }
 
-/** 오늘 날짜를 "12월 1일 화요일" 로. */
+/**
+ * 지금을 "12월 1일 화요일 오후 2:05" 로.
+ *
+ * 초는 적지 않는다. 화면 맨 위에서 1초마다 바뀌는 숫자는 눈을 끈다.
+ */
 export function formatToday(now: number): string {
-	return new Date(now).toLocaleDateString("ko-KR", {
+	const date = new Date(now);
+	const day = date.toLocaleDateString("ko-KR", {
 		month: "long",
 		day: "numeric",
 		weekday: "long",
 	});
+	const time = date.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+	return `${day} ${time}`;
 }
 
 /**
