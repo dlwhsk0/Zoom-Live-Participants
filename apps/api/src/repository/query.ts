@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 
 import type { getDb } from "../db/client.ts";
 import {
@@ -8,14 +8,18 @@ import {
 	participants,
 	webhookEvents,
 } from "../db/schema.ts";
+import { dayStart } from "../domain/day.ts";
 import {
+	firstEntryOfDay,
 	type Interval,
 	mergeReconnections,
 	type ParticipantState,
 	sortForDisplay,
+	trimToDay,
 	unifyNamesByDevice,
 	unionSeconds,
 } from "../domain/presence.ts";
+import { findSessionEnds } from "./session-end.ts";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -30,7 +34,7 @@ export interface SessionParticipant {
 	/** 몇 번 접속했는지. 1보다 크면 재접속한 사람이다. */
 	connectionCount: number;
 	/**
-	 * 이 세션에서 실제로 머문 시간의 합(초).
+	 * 오늘(아침 6시부터) 실제로 머문 시간의 합(초). 회의가 다시 열려도 이어진다.
 	 *
 	 * 나갔다 들어온 공백은 빠진다. firstJoinedAt 부터의 경과 시간과 다르다.
 	 * **진행 중인 구간은 포함하지 않는다.** 지금 접속 중인 사람은
@@ -82,31 +86,22 @@ export interface PresenceSnapshot {
 	meetingUuid: string | null;
 	/** 현재 접속 중인 인원 */
 	count: number;
-	/** 이 세션에 한 번이라도 들어온 총 인원 */
+	/** 오늘(아침 6시부터) 한 번이라도 들어온 총 인원 */
 	totalCount: number;
 	/**
-	 * 이 회의 세션이 시작된 시각.
+	 * 오늘 처음 누가 들어온 시각.
 	 *
-	 * Zoom 이 모든 웹훅에 실어 보내는 object.start_time 이다.
-	 * 서버가 늦게 켜져 앞부분을 놓쳤어도 이 값은 정확하다.
+	 * 전에는 회의 세션의 시작 시각이었다. 화면이 하루 단위가 되면서 뜻이
+	 * 바뀌었고, 이름은 화면과 따로 배포되느라 그대로 뒀다.
+	 * 6시를 넘겨 이어 있던 사람뿐이면 null 이다.
 	 */
 	startedAt: Date | null;
-	/**
-	 * 회의를 연 사람.
-	 *
-	 * 시작 시각에 처음 들어온 사람이다. 그 시각에 아무도 못 봤으면 null 이다
-	 * (서버가 늦게 켜져 앞부분을 놓친 경우).
-	 */
+	/** 오늘 처음 들어온 사람. startedAt 과 짝이다. */
 	openedBy: string | null;
-	/**
-	 * startedAt 이 추정값인가.
-	 *
-	 * start_time 을 한 번도 못 받은 옛 데이터에서만 true 다.
-	 * 이 경우 가장 이른 기록 시각으로 물러선다 — 실제 시작보다 늦다.
-	 */
+	/** 늘 false. 세션 시작 시각을 추정하던 때의 흔적이고, 옛 화면을 위해 남긴다. */
 	startedAtEstimated: boolean;
 	updatedAt: Date | null;
-	/** 접속 중인 사람이 앞, 나간 사람이 뒤. 각 그룹 안에서는 최초 입장순. */
+	/** 오늘 온 사람 전부. 접속 중인 사람이 앞, 나간 사람이 뒤다. */
 	participants: SessionParticipant[];
 	/** 지금 호스트. 알 수 없으면 null 이다. */
 	host: HostPresence | null;
@@ -148,56 +143,132 @@ export async function findCurrentSession(
 	return rows[0] ?? null;
 }
 
+/**
+ * 그 참가자 행이 속한 회의 세션.
+ *
+ * 상태 메시지를 고칠 때 쓴다. 전에는 "지금 세션" 이라고 가정했는데, 목록이
+ * 하루 단위가 되면서 앞서 열렸던 회의의 행도 화면에 나온다.
+ */
+export async function findParticipantSession(
+	db: Db,
+	meetingId: string,
+	participantUuid: string,
+): Promise<string | null> {
+	const rows = await db
+		.select({ meetingUuid: participants.meetingUuid })
+		.from(participants)
+		.where(
+			and(
+				eq(participants.meetingId, meetingId),
+				eq(participants.participantUuid, participantUuid),
+			),
+		)
+		.orderBy(desc(participants.lastOccurredAt))
+		.limit(1);
+
+	return rows[0]?.meetingUuid ?? null;
+}
+
+/** 하루치 행을 읽을 때 쓰는 컬럼. 홈 목록과 어드민이 같은 것을 본다. */
+const DAY_ROW_COLUMNS = {
+	meetingId: participants.meetingId,
+	meetingUuid: participants.meetingUuid,
+	meetingStartedAt: participants.meetingStartedAt,
+	participantUuid: participants.participantUuid,
+	displayName: participants.displayName,
+	publicIp: participants.publicIp,
+	privateIp: participants.privateIp,
+	statusMessage: participants.statusMessage,
+	statusUpdatedAt: participants.statusUpdatedAt,
+	firstJoinedAt: participants.firstJoinedAt,
+	isPresent: participants.isPresent,
+	lastEventType: participants.lastEventType,
+	lastOccurredAt: participants.lastOccurredAt,
+};
+
+/**
+ * 오늘(아침 6시부터)의 참가자 행을 세션을 가리지 않고 읽는다.
+ *
+ * 전에는 가장 최근 세션의 행만 읽었다. 호스트가 회의를 다시 열면 세션이
+ * 바뀌므로 목록과 누적 시간이 그때마다 0 으로 돌아갔다.
+ *
+ * 두 부류를 읽는다.
+ *
+ *   - 오늘 이벤트가 있었던 행
+ *   - 지금 세션에 접속 중인 행 — 6시 전에 들어와 아직 안 나간 사람이다.
+ *     마지막 이벤트가 어제여도 오늘 목록에 있어야 한다.
+ *
+ * 옛 세션에 접속 중으로 남은 행은 읽지 않는다. 퇴장을 못 받은 것이다.
+ */
+export async function findDayRows(
+	db: Db,
+	meetingId: string,
+	now: Date = new Date(),
+) {
+	const session = await findCurrentSession(db, meetingId);
+	const start = new Date(dayStart(now.getTime()));
+
+	if (!session) return { session: null, start, rows: [] };
+
+	const rows = await db
+		.select(DAY_ROW_COLUMNS)
+		.from(participants)
+		.where(
+			and(
+				eq(participants.meetingId, meetingId),
+				or(
+					gte(participants.lastOccurredAt, start),
+					and(
+						eq(participants.meetingUuid, session.meetingUuid),
+						eq(participants.isPresent, true),
+					),
+				),
+			),
+		);
+
+	return { session, start, rows };
+}
+
 export async function getPresenceSnapshot(
 	db: Db,
 	meetingId: string,
 	clientIp?: string | null,
+	/**
+	 * 진행 중인 구간까지 포함해 이 시점의 누적 시간을 낸다.
+	 * 화면이 더 보태지 않아도 되도록 서버가 끝까지 계산한다 —
+	 * 구간이 겹칠 수 있어 화면에서는 제대로 합칠 수 없기 때문이다.
+	 *
+	 * 어느 날을 볼지도 이 값이 정한다. 옛 기록을 재생해 확인할 때만 넘긴다.
+	 */
+	now: Date = new Date(),
 ): Promise<PresenceSnapshot> {
-	const session = await findCurrentSession(db, meetingId);
+	const { session, start, rows } = await findDayRows(db, meetingId, now);
 
-	if (!session) {
+	if (!session || rows.length === 0) {
 		return {
 			meetingId,
-			meetingUuid: null,
+			meetingUuid: session?.meetingUuid ?? null,
 			count: 0,
 			totalCount: 0,
 			startedAt: null,
 			startedAtEstimated: false,
 			openedBy: null,
-			updatedAt: null,
+			updatedAt: session?.lastOccurredAt ?? null,
 			participants: [],
 			host: null,
 		};
 	}
 
-	// 세션에 한 번이라도 들어온 사람을 전부 가져온다.
-	// 나간 사람도 회의가 끝날 때까지 기록으로 남는다.
-	const rows = await db
-		.select({
-			meetingId: participants.meetingId,
-			meetingUuid: participants.meetingUuid,
-			meetingStartedAt: participants.meetingStartedAt,
-			participantUuid: participants.participantUuid,
-			displayName: participants.displayName,
-			publicIp: participants.publicIp,
-			privateIp: participants.privateIp,
-			statusMessage: participants.statusMessage,
-			statusUpdatedAt: participants.statusUpdatedAt,
-			firstJoinedAt: participants.firstJoinedAt,
-			isPresent: participants.isPresent,
-			lastEventType: participants.lastEventType,
-			lastOccurredAt: participants.lastOccurredAt,
-		})
-		.from(participants)
-		.where(eq(participants.meetingUuid, session.meetingUuid));
+	const sessions = [...new Set(rows.map((row) => row.meetingUuid))];
 
 	const [uncertain, intervals, aliases, firstJoin, lastHost, pinned] = await Promise.all([
-		findUncertainJoinTimes(db, session.meetingUuid),
-		findIntervals(db, session.meetingUuid),
+		findUncertainJoinTimes(db, sessions),
+		findIntervals(db, sessions),
 		loadAliasMap(db),
+		// 호스트는 하루가 아니라 **지금 열린 회의**의 것이다
 		findFirstJoin(db, session.meetingUuid),
 		findLastHostEvent(db, session.meetingUuid),
-		findPinnedNames(db, session.meetingUuid),
+		findPinnedNames(db, sessions),
 	]);
 
 	// event_type 은 text 컬럼이라 넓은 타입으로 돌아온다. 도메인 타입으로 좁힌다.
@@ -205,7 +276,7 @@ export async function getPresenceSnapshot(
 	// 별칭은 여기서 이름을 갈아 끼운다. 병합이 이름으로 판단하므로,
 	// 합치기 전에 대표 이름으로 바꿔 두면 그대로 한 사람이 된다.
 	// 원본 행은 그대로다 — 바뀌는 것은 이 조회의 결과뿐이다.
-	const states: ParticipantState[] = rows.map((row) => ({
+	const raw: ParticipantState[] = rows.map((row) => ({
 		...row,
 		displayName: row.displayName
 			? (aliases.get(row.displayName) ?? row.displayName)
@@ -215,10 +286,26 @@ export async function getPresenceSnapshot(
 		intervals: intervals.get(row.participantUuid) ?? [],
 	}));
 
-	// 진행 중인 구간까지 포함해 지금 시점의 누적 시간을 낸다.
-	// 화면이 더 보태지 않아도 되도록 서버가 끝까지 계산한다 —
-	// 구간이 겹칠 수 있어 화면에서는 제대로 합칠 수 없기 때문이다.
-	const now = new Date();
+	// 퇴장을 못 받은 구간이 있을 때만 세션 종료 시각을 찾는다. 대개는 없고,
+	// 찾는 쿼리는 웹훅 원본을 훑어서 몇 초마다 돌리기엔 무겁다.
+	const dangling = raw.some(
+		(state) =>
+			!(state.isPresent && state.meetingUuid === session.meetingUuid) &&
+			state.intervals.some((interval) => interval.end === null),
+	);
+	const closeAt = new Map<string, Date>();
+	if (dangling) {
+		for (const [uuid, end] of await findSessionEnds(db, sessions)) {
+			closeAt.set(uuid, end.endedAt ?? end.lastEventAt);
+		}
+	}
+
+	// 오늘 몫만 남긴다. 옛 세션의 행은 나간 것으로, 6시 전의 시간은 잘라낸다.
+	const states = trimToDay(raw, {
+		dayStart: start,
+		currentMeetingUuid: session.meetingUuid,
+		closeAt,
+	});
 
 	// 같은 기기의 행은 이름이 달라도 한 사람이다. 이름을 먼저 맞춰 두면
 	// 아래 이름 병합이 그대로 처리한다. 상세는 unifyNamesByDevice 주석.
@@ -232,25 +319,33 @@ export async function getPresenceSnapshot(
 	// "당신" 으로 본다. 상세는 resolveYou 주석.
 	const youUuid = resolveYou(people, clientIp);
 
-	// 문 연 사람의 이름도 통일된 쪽을 쓴다. 목록은 "Techeer" 인데 머리글만
-	// "Kevin start~" 로 남으면 같은 사람인 줄 모른다.
+	// 지금 열린 회의의 문을 연 사람. 호스트를 정할 때만 쓴다 — 역할 이벤트가
+	// 없는 세션에서는 문 연 사람이 호스트일 가능성이 높다.
+	// 이름은 통일된 쪽을 쓴다. 목록은 "Techeer" 인데 여기만 "Kevin" 이면
+	// 같은 사람인 줄 모른다.
+	const current = unified.filter((u) => u.meetingUuid === session.meetingUuid);
 	const unifiedName = firstJoin
-		? (unified.find((u) => u.participantUuid === firstJoin.participantUuid)
+		? (current.find((u) => u.participantUuid === firstJoin.participantUuid)
 				?.displayName ?? firstJoin.displayName)
 		: null;
-	const openedBy = resolveOpener(
-		states,
+	const sessionOpener = resolveOpener(
+		current,
 		firstJoin ? { ...firstJoin, displayName: unifiedName } : null,
 		aliases,
 	);
+
+	// 화면 윗줄의 "시작 / 연 사람" 은 오늘 기준이다. 회의를 다시 열어도
+	// 안 바뀐다. 필드 이름은 그대로 둔다 — 화면과 따로 배포되기 때문이다.
+	const first = firstEntryOfDay(people, start, now);
 
 	return {
 		meetingId,
 		meetingUuid: session.meetingUuid,
 		count: people.filter((p) => p.isPresent).length,
 		totalCount: people.length,
-		...resolveSessionStart(states, people),
-		openedBy,
+		startedAt: first?.at ?? null,
+		startedAtEstimated: false,
+		openedBy: first?.displayName ?? null,
 		updatedAt: session.lastOccurredAt,
 		participants: people.map((p) => ({
 			participantUuid: p.participantUuid,
@@ -266,7 +361,7 @@ export async function getPresenceSnapshot(
 			// publicIp 는 응답에 넣지 않는다. 일치 여부만 알린다.
 			isYou: youUuid !== null && p.participantUuid === youUuid,
 		})),
-		host: resolveHost(lastHost, people, openedBy, aliases),
+		host: resolveHost(lastHost, people, sessionOpener, aliases),
 	};
 }
 
@@ -329,20 +424,21 @@ export function resolveYou(
  */
 export async function findPinnedNames(
 	db: Db,
-	/** 비우면 모든 세션. 통계는 기간 전체를 보므로 범위를 두지 않는다. */
-	meetingUuid?: string,
+	/**
+	 * 이 세션들의 행만 본다. 비우면 전부 — 통계는 기간 전체를 본다.
+	 *
+	 * 기록에 적힌 세션으로 거르지 않고 **대상 행이 속한 세션**으로 거른다.
+	 * 하루치를 한 화면에서 고치게 되면서 한 번의 이름 변경이 여러 세션의
+	 * 행을 건드릴 수 있고, 기록에는 세션이 하나만 적힌다.
+	 */
+	meetingUuids?: readonly string[],
 ): Promise<Set<string>> {
+	if (meetingUuids && meetingUuids.length === 0) return new Set();
+
 	const rows = await db
 		.select({ detail: adminActions.detail })
 		.from(adminActions)
-		.where(
-			meetingUuid
-				? and(
-						eq(adminActions.meetingUuid, meetingUuid),
-						eq(adminActions.action, "rename"),
-					)
-				: eq(adminActions.action, "rename"),
-		);
+		.where(eq(adminActions.action, "rename"));
 
 	const pinned = new Set<string>();
 	for (const row of rows) {
@@ -352,7 +448,19 @@ export async function findPinnedNames(
 		}
 	}
 
-	return pinned;
+	if (!meetingUuids || pinned.size === 0) return pinned;
+
+	const owned = await db
+		.select({ participantUuid: participants.participantUuid })
+		.from(participants)
+		.where(
+			and(
+				inArray(participants.meetingUuid, [...meetingUuids]),
+				inArray(participants.participantUuid, [...pinned]),
+			),
+		);
+
+	return new Set(owned.map((row) => row.participantUuid));
 }
 
 /**
@@ -684,7 +792,9 @@ export async function getWebhookLog(
 }
 
 /**
- * 입퇴장 로그를 최신순으로 읽는다.
+ * **오늘(아침 6시부터)의** 입퇴장 로그를 최신순으로 읽는다.
+ *
+ * 세션으로 자르지 않는다. 회의가 다시 열려도 그날의 로그는 한 줄로 이어진다.
  *
  * 커서는 occurred_at 이다. 같은 시각의 이벤트가 여러 개일 수 있으므로
  * id 를 보조 정렬키로 써서 페이지 경계에서 빠지거나 겹치지 않게 한다.
@@ -694,6 +804,7 @@ export async function getLogs(
 	meetingId: string,
 	options: { limit: number; cursor?: string | null; raw?: boolean },
 ): Promise<LogPage> {
+	// 세션은 화면에 "지금 회의" 를 알려 주려고만 찾는다. 로그는 하루로 자른다.
 	const session = await findCurrentSession(db, meetingId);
 
 	if (!session) {
@@ -705,9 +816,16 @@ export async function getLogs(
 	const validCursor =
 		cursorDate && !Number.isNaN(cursorDate.getTime()) ? cursorDate : null;
 
+	const start = new Date(dayStart(Date.now()));
+	const inDay = and(
+		eq(participantEvents.meetingId, meetingId),
+		gte(participantEvents.occurredAt, start),
+	);
+
 	const rows = await db
 		.select({
 			id: participantEvents.id,
+			meetingUuid: participantEvents.meetingUuid,
 			occurredAt: participantEvents.occurredAt,
 			receivedAt: participantEvents.createdAt,
 			eventType: participantEvents.eventType,
@@ -727,12 +845,7 @@ export async function getLogs(
 			eq(participantEvents.webhookEventId, webhookEvents.id),
 		)
 		.where(
-			validCursor
-				? and(
-						eq(participantEvents.meetingUuid, session.meetingUuid),
-						lt(participantEvents.occurredAt, validCursor),
-					)
-				: eq(participantEvents.meetingUuid, session.meetingUuid),
+			validCursor ? and(inDay, lt(participantEvents.occurredAt, validCursor)) : inDay,
 		)
 		.orderBy(desc(participantEvents.occurredAt), desc(participantEvents.id))
 		// 다음 페이지가 있는지 알기 위해 하나 더 가져온다
@@ -741,7 +854,11 @@ export async function getLogs(
 	const hasMore = rows.length > limit;
 	const page = hasMore ? rows.slice(0, limit) : rows;
 
-	const concurrent = await findConcurrentTimes(db, session.meetingUuid, page);
+	const concurrent = await findConcurrentTimes(
+		db,
+		[...new Set(page.map((row) => row.meetingUuid))],
+		page,
+	);
 
 	// 방 이동 판정: 같은 페이지 안에서 같은 참가자·같은 시각의 반대 이벤트를 찾는다.
 	// 페이지 경계에 쌍이 걸치면 놓칠 수 있으나, 쌍은 항상 같은 시각이라 드물다.
@@ -799,13 +916,13 @@ function covers(interval: Interval, at: number): boolean {
  */
 async function findConcurrentTimes(
 	db: Db,
-	meetingUuid: string,
+	meetingUuids: readonly string[],
 	page: readonly { id: string; participantUuid: string; occurredAt: Date }[],
 ): Promise<Set<string>> {
 	if (page.length === 0) return new Set();
 
 	const [intervals, aliases, owners] = await Promise.all([
-		findIntervals(db, meetingUuid),
+		findIntervals(db, meetingUuids),
 		loadAliasMap(db),
 		db
 			.select({
@@ -813,7 +930,7 @@ async function findConcurrentTimes(
 				displayName: participants.displayName,
 			})
 			.from(participants)
-			.where(eq(participants.meetingUuid, meetingUuid)),
+			.where(inArray(participants.meetingUuid, [...meetingUuids])),
 	]);
 
 	/** participant_uuid → 사람 이름(별칭 적용) */
@@ -856,6 +973,14 @@ async function findConcurrentTimes(
 	return flagged;
 }
 
+/** 원시 SQL 의 `in (...)` 에 넣을 목록. */
+function uuidList(meetingUuids: readonly string[]) {
+	return sql.join(
+		meetingUuids.map((uuid) => sql`${uuid}`),
+		sql`, `,
+	);
+}
+
 /**
  * 접속마다 회의에 머문 구간을 뽑는다.
  *
@@ -875,8 +1000,11 @@ async function findConcurrentTimes(
  */
 async function findIntervals(
 	db: Db,
-	meetingUuid: string,
+	/** 하루에 회의가 여러 번 열리면 세션도 여럿이다. */
+	meetingUuids: readonly string[],
 ): Promise<Map<string, Interval[]>> {
+	if (meetingUuids.length === 0) return new Map();
+
 	const rows = await db.execute<{
 		participant_uuid: string;
 		started_at: string | Date;
@@ -894,9 +1022,9 @@ async function findIntervals(
 					then lead(occurred_at) over w
 				end as ended_at
 			from participant_events
-			where meeting_uuid = ${meetingUuid}
+			where meeting_uuid in (${uuidList(meetingUuids)})
 			window w as (
-				partition by participant_uuid
+				partition by meeting_uuid, participant_uuid
 				order by occurred_at, case when event_type = 'left' then 0 else 1 end
 			)
 		) t
@@ -931,8 +1059,10 @@ async function findIntervals(
  */
 async function findUncertainJoinTimes(
 	db: Db,
-	meetingUuid: string,
+	meetingUuids: readonly string[],
 ): Promise<Set<string>> {
+	if (meetingUuids.length === 0) return new Set();
+
 	const rows = await db.execute<{ participant_uuid: string }>(sql`
 		select participant_uuid
 		from (
@@ -940,9 +1070,9 @@ async function findUncertainJoinTimes(
 				participant_uuid,
 				event_type,
 				occurred_at,
-				min(occurred_at) over (partition by participant_uuid) as first_at
+				min(occurred_at) over (partition by meeting_uuid, participant_uuid) as first_at
 			from participant_events
-			where meeting_uuid = ${meetingUuid}
+			where meeting_uuid in (${uuidList(meetingUuids)})
 		) t
 		where occurred_at = first_at and event_type = 'left'
 		group by participant_uuid

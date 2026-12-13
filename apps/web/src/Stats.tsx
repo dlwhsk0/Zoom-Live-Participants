@@ -7,7 +7,7 @@ import {
 	type PersonStat,
 	type Stats as StatsData,
 } from "./api.ts";
-import { formatHours, studyTier } from "./format.ts";
+import { dayToday, formatHours, fromDayStart, studyTier } from "./format.ts";
 import Columns from "./Columns.tsx";
 import DayView from "./DayView.tsx";
 import PersonDialog from "./PersonDialog.tsx";
@@ -41,9 +41,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** 기간 지름길. 오늘을 포함해 며칠인가. */
 const PRESETS = [7, 14, 30];
 
-/** 한국 시간 기준 오늘. */
+/** 오늘. 하루는 아침 6시에 시작하므로 새벽에는 아직 어제다. */
 function today(): string {
-	return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+	return dayToday();
 }
 
 function shiftDays(date: string, days: number): string {
@@ -410,12 +410,12 @@ function Body({
 			</h3>
 			<Periods buckets={buckets} />
 
-			{/* 하루의 모양. 24칸이라 라벨은 세 시간마다 */}
+			{/* 하루의 모양. 24칸이라 라벨은 세 시간마다. 하루가 시작하는 6시부터 놓는다 */}
 			<h3 className="stats__title stats__title--gap">
 				시간대<span className="stats__hint">하루 중 언제 모이나</span>
 			</h3>
 			<Columns
-				items={data.hours.map((h) => ({
+				items={fromDayStart(data.hours).map((h) => ({
 					key: String(h.hour),
 					label: `${h.hour}`,
 					value: h.seconds,

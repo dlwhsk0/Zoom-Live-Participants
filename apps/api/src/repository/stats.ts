@@ -1,10 +1,12 @@
 import { sql } from "drizzle-orm";
 
 import type { getDb } from "../db/client.ts";
+import { DAY_MS, dayDate, dayStartOf } from "../domain/day.ts";
 import type { Interval } from "../domain/presence.ts";
 import { buildStats, type PersonIntervals, type Stats } from "../domain/stats.ts";
 import { findSnapshots, type SnapshotRow } from "./snapshot.ts";
 import { findPinnedNames, loadAliasMap } from "./query.ts";
+import { closeOpen, findSessionEnds } from "./session-end.ts";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -28,8 +30,6 @@ const LOOKBEHIND_DAYS = 1;
  * 셀 때 20시간 넘게 달랐다. 세는 범위와 읽는 범위는 다르다.
  */
 const LOOKAHEAD_DAYS = 1;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 여러 회의 세션에 걸쳐 사람별 접속 구간을 모은다.
@@ -112,8 +112,8 @@ export async function findIntervalsInRange(
 		if (!row.display_name || !row.public_ip || !row.private_ip) continue;
 		if (pinned.has(row.participant_uuid)) continue;
 
-		const key = `${row.meeting_uuid}|${row.public_ip}|${row.private_ip}`;
 		const at = new Date(row.started_at).getTime();
+		const key = deviceKey(at, row.public_ip, row.private_ip);
 		const current = deviceName.get(key);
 		if (!current || at > current.at) deviceName.set(key, { name: row.display_name, at });
 	}
@@ -123,7 +123,9 @@ export async function findIntervalsInRange(
 	for (const row of rows) {
 		const device =
 			row.public_ip && row.private_ip && !pinned.has(row.participant_uuid)
-				? deviceName.get(`${row.meeting_uuid}|${row.public_ip}|${row.private_ip}`)
+				? deviceName.get(
+						deviceKey(new Date(row.started_at).getTime(), row.public_ip, row.private_ip),
+					)
 				: undefined;
 		const raw = device?.name ?? row.display_name;
 		const name = raw ? (aliases.get(raw) ?? raw) : "이름 없음";
@@ -145,89 +147,15 @@ export async function findIntervalsInRange(
 	}));
 }
 
-/** 회의 세션이 언제 끝났는가. 아직 안 끝났으면 null. */
-export interface SessionEnd {
-	/** meeting.ended 웹훅이 알려준 종료 시각. 못 받았으면 null. */
-	endedAt: Date | null;
-	/** 그 세션에서 마지막으로 온 이벤트. 종료를 못 받았을 때의 대안이다. */
-	lastEventAt: Date;
-}
-
 /**
- * 세션이 아직 살아 있다고 볼 수 있는 시간.
+ * 기기를 가리키는 열쇠. **하루 안에서만** 같은 기기로 본다.
  *
- * 종료 웹훅을 못 받았고 이 시간 안에 이벤트가 있었으면 회의가 진행 중이라고
- * 본다. 그보다 오래됐으면 끝난 것으로 보고 마지막 이벤트에서 끊는다.
+ * 홈 목록(query.ts)이 하루치 행을 기기로 묶으므로 여기도 하루로 맞춘다.
+ * 날을 넘겨서까지 묶지 않는 것은 공유기가 사설 IP 를 다른 사람에게 다시
+ * 내줄 수 있어서다.
  */
-const LIVE_WINDOW_MS = 3 * 60 * 60 * 1000;
-
-async function findSessionEnds(db: Db): Promise<Map<string, SessionEnd>> {
-	const rows = await db.execute<{
-		meeting_uuid: string;
-		ended_at: string | null;
-		last_event_at: string | Date;
-	}>(sql`
-		select
-			e.meeting_uuid,
-			x.ended_at,
-			e.last_event_at
-		from (
-			select meeting_uuid, max(occurred_at) as last_event_at
-			from participant_events
-			group by meeting_uuid
-		) e
-		left join (
-			select
-				payload->'payload'->'object'->>'uuid' as meeting_uuid,
-				min(payload->'payload'->'object'->>'end_time') as ended_at
-			from webhook_events
-			where payload->>'event' = 'meeting.ended'
-			group by 1
-		) x on x.meeting_uuid = e.meeting_uuid
-	`);
-
-	return new Map(
-		rows.map((row) => [
-			row.meeting_uuid,
-			{
-				endedAt: row.ended_at === null ? null : new Date(row.ended_at),
-				lastEventAt: new Date(row.last_event_at),
-			},
-		]),
-	);
-}
-
-/**
- * 퇴장 이벤트를 못 받은 구간을 어디서 끊을 것인가.
- *
- * 그대로 두면 "아직 접속 중" 으로 보여 지금까지의 시간이 전부 더해진다.
- * 실제로 9월 4일에 열린 채로 남은 구간 하나가 134시간으로 잡혀 순위를
- * 통째로 뒤집었다. 놓친 퇴장은 접속이 아니다.
- *
- * 회의가 끝난 시각에서 끊는다. 종료 웹훅을 못 받았으면 그 세션의 마지막
- * 이벤트에서 끊는다. 둘 다 없거나 회의가 아직 진행 중이면 열어 둔다 —
- * 그때는 정말로 접속해 있는 것이다.
- *
- * 실제보다 적게 잡힐 수는 있어도 없는 시간을 만들지는 않는다.
- * findIntervals 가 세운 원칙과 같다.
- */
-export function closeOpen(startedAt: Date, session: SessionEnd | undefined): Date | null {
-	if (!session) return null;
-
-	// 종료를 못 받았고 최근까지 이벤트가 있으면 진행 중이다. 정말로 접속해 있다.
-	const live =
-		session.endedAt === null &&
-		Date.now() - session.lastEventAt.getTime() < LIVE_WINDOW_MS;
-
-	if (live) return null;
-
-	const end = session.endedAt ?? session.lastEventAt;
-
-	// 끝난 뒤에 들어온 뒤늦은 이벤트가 있다. 실제로 회의 종료(02:30)보다
-	// 10분 늦게 도착한 입장(02:40)을 봤다. 이때 열어 두면 "아직 접속 중" 이
-	// 되어 지금까지의 시간이 전부 더해진다 — 가장 나쁜 쪽이다.
-	// 길이 0 으로 닫는다. 그런 구간은 합칠 때 걸러진다.
-	return end > startedAt ? end : startedAt;
+function deviceKey(startedAtMs: number, publicIp: string, privateIp: string): string {
+	return `${dayDate(startedAtMs)}|${publicIp}|${privateIp}`;
 }
 
 /**
@@ -238,8 +166,9 @@ export function closeOpen(startedAt: Date, session: SessionEnd | undefined): Dat
 /**
  * 고른 기간의 통계.
  *
- * `fromDate`, `toDate` 는 한국 시간 기준 YYYY-MM-DD 이고 **양끝을 포함한다** —
+ * `fromDate`, `toDate` 는 YYYY-MM-DD 이고 **양끝을 포함한다** —
  * "9월 1일부터 9월 30일까지" 라고 말했으면 30일도 들어가야 한다.
+ * 하루는 아침 6시에 시작하므로 9월 30일은 10월 1일 아침 6시에 끝난다.
  */
 export async function getStats(
 	db: Db,
@@ -247,9 +176,9 @@ export async function getStats(
 	toDate: string,
 	now: Date = new Date(),
 ): Promise<Stats> {
-	const from = new Date(`${fromDate}T00:00:00+09:00`);
-	// 끝나는 날의 다음 자정까지가 그날을 포함하는 범위다
-	const to = new Date(new Date(`${toDate}T00:00:00+09:00`).getTime() + DAY_MS);
+	const from = new Date(dayStartOf(fromDate));
+	// 끝나는 날의 다음 아침 6시까지가 그날을 포함하는 범위다
+	const to = new Date(dayStartOf(toDate) + DAY_MS);
 
 	// 직전 같은 길이의 기간까지 읽어야 견줄 수 있다.
 	// 화면에 그리는 범위와 읽어오는 범위가 다르다.
@@ -269,7 +198,7 @@ export interface DayDetail {
 	/** 그 순간 가장 많이 모였던 인원 */
 	peak: number;
 	totalSeconds: number;
-	/** 그 밤의 첫 입장 / 마지막 퇴장. HH:MM */
+	/** 그날의 첫 입장 / 마지막 퇴장. HH:MM */
 	firstAt: string | null;
 	lastAt: string | null;
 	/** 그날의 시간대별 합계. 하루의 모양을 그리는 데 쓴다. */
@@ -282,11 +211,11 @@ export interface DayDetail {
  * 통계가 아니라 **그날의 화면**이다. 현재 접속자 목록과 같은 모양으로 그리려고
  * 사람과 시간만 준다.
  *
- * 앞뒤로 하루씩 넓게 세고 가운데 날만 꺼낸다. 하루 창으로 세면 밤을 넘긴
- * 구간이 자정에서 잘린다 — snapshotDay 와 같은 이유다.
+ * 앞뒤로 하루씩 넓게 세고 가운데 날만 꺼낸다. 하루 창으로 세면 경계를 넘긴
+ * 구간이 아침 6시에서 잘린다 — snapshotDay 와 같은 이유다.
  */
 export async function getDayDetail(db: Db, date: string): Promise<DayDetail> {
-	const midnight = new Date(`${date}T00:00:00+09:00`).getTime();
+	const midnight = dayStartOf(date);
 	const from = new Date(midnight - DAY_MS);
 	const to = new Date(midnight + 2 * DAY_MS);
 

@@ -1,3 +1,4 @@
+import { DAY_MS, dayDate, dayStart, dayWeekday } from "./day.ts";
 import { mergeIntervals, type Interval, type Range } from "./presence.ts";
 
 /**
@@ -15,9 +16,13 @@ import { mergeIntervals, type Interval, type Range } from "./presence.ts";
  * "새벽 2시에 많다" 는 보는 사람의 시간대로 말해야 뜻이 통한다. UTC 로
  * 담으면 9시간 밀린다. 한국은 서머타임이 없어 +9 로 고정해도 안전하다 —
  * 시간대 데이터베이스를 끌어오지 않고 이 상수 하나로 끝낸다.
+ *
+ * ## 하루는 아침 6시에 시작한다
+ *
+ * 날짜·요일·연속 출석은 달력이 아니라 domain/day.ts 의 경계로 센다.
+ * 새벽 2시에 있던 시간은 전날 몫이다. **시간대(0~23시)만 시계를 따른다.**
  */
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 export interface PersonIntervals {
@@ -27,7 +32,7 @@ export interface PersonIntervals {
 }
 
 export interface DayBucket {
-	/** YYYY-MM-DD (한국 시간) */
+	/** YYYY-MM-DD. 그날 아침 6시부터 다음 날 아침 6시까지다. */
 	date: string;
 	/** 그날 한 번이라도 들어온 사람 수 */
 	people: number;
@@ -38,8 +43,8 @@ export interface DayBucket {
 	/**
 	 * 그날 가장 먼저 들어온 시각 / 마지막으로 나간 시각. HH:MM (한국 시간).
 	 *
-	 * **그날 안에서 시작한 구간**만 본다. 전날 밤부터 이어져 온 접속을
-	 * 그날의 시작으로 치면 매일 00:00 이 되어 아무 뜻이 없다.
+	 * **그날 안에서 시작한 구간**만 본다. 아침 6시를 넘겨 이어져 온 접속을
+	 * 그날의 시작으로 치면 그런 날마다 06:00 이 되어 아무 뜻이 없다.
 	 */
 	firstAt: string | null;
 	lastAt: string | null;
@@ -138,12 +143,6 @@ export function kstWeekday(ms: number): number {
 	return new Date(ms + KST_OFFSET_MS).getUTCDay();
 }
 
-/** 한국 시간 그날 0시의 UTC 밀리초. */
-function kstMidnight(ms: number): number {
-	const shifted = ms + KST_OFFSET_MS;
-	return shifted - (shifted % DAY_MS) - KST_OFFSET_MS;
-}
-
 /** 두 구간이 겹치는 부분. 겹치지 않으면 null. */
 function clip(range: Range, from: number, to: number): Range | null {
 	const start = Math.max(range.from, from);
@@ -174,25 +173,6 @@ function spreadByHour(
 		add(kstHour(cursor), Math.round((end - cursor) / 1000));
 		cursor = end;
 	}
-}
-
-/**
- * "그날 밤" 의 경계. 새벽 5시.
- *
- * 이 모임은 밤 9시에 모여 새벽 2시에 흩어진다. 자정으로 하루를 자르면
- * 한 번의 모임이 이틀로 쪼개지고, "그날 가장 먼저 들어온 시각" 이 00:17,
- * "마지막으로 나간 시각" 이 23:47 이 되어 순서가 뒤집혀 보인다.
- *
- * 첫·마지막 시각은 이 경계로 센다. 새벽 2시는 전날 밤의 끝이다.
- *
- * 날짜별·요일별 합계는 그대로 달력 날짜를 쓴다 — 그쪽은 "9월 9일에 몇 시간"
- * 이라는 뜻이라 달력이 맞고, 여기만 "한 번의 모임" 을 봐야 한다.
- */
-const NIGHT_START_HOUR = 5;
-
-/** 그 시각이 속한 "밤" 의 날짜. 새벽 5시 이전은 전날로 친다. */
-function nightDate(ms: number): string {
-	return kstDate(ms - NIGHT_START_HOUR * HOUR_MS);
 }
 
 /** 한국 시간 HH:MM. */
@@ -381,8 +361,8 @@ export function buildStats(
 		const dates = attendedAll.get(person.displayName) ?? new Set<string>();
 
 		for (const range of person.ranges) {
-			for (let d = kstMidnight(range.from); d < range.to; d += DAY_MS) {
-				dates.add(kstDate(d));
+			for (let d = dayStart(range.from); d < range.to; d += DAY_MS) {
+				dates.add(dayDate(d));
 			}
 		}
 
@@ -408,18 +388,14 @@ export function buildStats(
 		};
 
 		for (const range of person.ranges) {
-			// 첫·마지막은 "밤" 단위로 본다. 자정으로 자르면 새벽까지 이어진
-			// 모임이 이틀로 쪼개져 시작이 00:17, 끝이 23:47 처럼 뒤집힌다.
-			const night = nightDate(range.from);
+			// 첫·마지막도 같은 하루로 본다. 새벽 2시에 나간 것은 전날의 끝이다.
+			//
+			// 기간의 시작에서 잘린 구간은 뺀다. 그 앞부터 이어져 온 접속이고,
+			// 넣으면 6시를 넘긴 사람이 있는 날마다 첫 입장이 06:00 이 된다.
+			const night = dayDate(range.from);
 			const prevFirst = dayFirst.get(night);
-			if (prevFirst === undefined || range.from < prevFirst) {
+			if (range.from > fromMs && (prevFirst === undefined || range.from < prevFirst)) {
 				dayFirst.set(night, range.from);
-			}
-
-			const endNight = nightDate(range.to);
-			const prevLast = dayLast.get(endNight);
-			if (prevLast === undefined || range.to > prevLast) {
-				dayLast.set(endNight, range.to);
 			}
 
 			// 시간대: 시 경계마다 잘라 담는다
@@ -427,13 +403,13 @@ export function buildStats(
 				hours.set(hour, (hours.get(hour) ?? 0) + seconds);
 			});
 
-			// 날짜별: 자정 경계마다 자른다. 키가 문자열이라 따로 돈다.
+			// 날짜별: 하루의 경계(아침 6시)마다 자른다. 키가 문자열이라 따로 돈다.
 			let cursor = range.from;
 			while (cursor < range.to) {
-				const boundary = kstMidnight(cursor) + DAY_MS;
+				const boundary = dayStart(cursor) + DAY_MS;
 				const end = Math.min(boundary, range.to);
-				const key = kstDate(cursor);
-				const weekday = kstWeekday(cursor);
+				const key = dayDate(cursor);
+				const weekday = dayWeekday(cursor);
 				const seconds = Math.round((end - cursor) / 1000);
 
 				dayTotals.set(key, (dayTotals.get(key) ?? 0) + seconds);
@@ -442,6 +418,11 @@ export function buildStats(
 				const set = dayPeople.get(key) ?? new Set<string>();
 				set.add(person.displayName);
 				dayPeople.set(key, set);
+
+				// 마지막 시각은 조각마다 본다. 아침 6시를 넘겨 이어진 접속은
+				// 앞날에는 06:00 까지, 뒷날에는 실제로 나간 시각까지 있었던 것이다.
+				const prevLast = dayLast.get(key);
+				if (prevLast === undefined || end > prevLast) dayLast.set(key, end);
 
 				const list = dayRanges.get(key) ?? [];
 				list.push({ from: cursor, to: end });
@@ -461,9 +442,9 @@ export function buildStats(
 	const days: DayBucket[] = [];
 	const weekdayCount = new Map<number, number>();
 
-	for (let d = kstMidnight(fromMs); d < toMs; d += DAY_MS) {
-		const key = kstDate(d);
-		weekdayCount.set(kstWeekday(d), (weekdayCount.get(kstWeekday(d)) ?? 0) + 1);
+	for (let d = dayStart(fromMs); d < toMs; d += DAY_MS) {
+		const key = dayDate(d);
+		weekdayCount.set(dayWeekday(d), (weekdayCount.get(dayWeekday(d)) ?? 0) + 1);
 
 		const first = dayFirst.get(key);
 		const last = dayLast.get(key);
@@ -485,11 +466,11 @@ export function buildStats(
 		previous: sumWindow(all, fromMs - span, fromMs),
 	};
 
-	const today = kstDate(now.getTime());
+	const today = dayDate(now.getTime());
 
 	return {
-		from: kstDate(fromMs),
-		to: kstDate(toMs - 1),
+		from: dayDate(fromMs),
+		to: dayDate(toMs - 1),
 		days,
 		hours: Array.from({ length: 24 }, (_, hour) => ({
 			hour,

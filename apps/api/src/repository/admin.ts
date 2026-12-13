@@ -9,7 +9,7 @@ import {
 } from "../db/schema.ts";
 
 import {
-	findCurrentSession,
+	findDayRows,
 	findPinnedNames,
 	loadAliasMap,
 } from "./query.ts";
@@ -26,32 +26,37 @@ export interface Identity {
 }
 
 /**
- * 현재 세션의 참가자 행을 손대지 않은 그대로 보여준다.
+ * 오늘(아침 6시부터)의 참가자 행을 손대지 않은 그대로 보여준다.
  *
  * 화면의 목록은 재접속을 합친 결과라 어느 행을 고쳐야 할지 알 수 없다.
  * 어드민은 합치기 전의 원본 행을 봐야 한다.
+ *
+ * 홈 목록과 **같은 행**을 읽는다(findDayRows). 홈에서 보이는 사람을 여기서
+ * 고칠 수 없으면 안 된다 — 세션 단위였을 때는 회의가 다시 열리면 앞 회의의
+ * 행이 사라져 그랬다.
+ *
+ * 입장·마지막 시각은 자르지 않는다. 여기는 원본을 보는 곳이다.
  */
 export async function listIdentities(
 	db: Db,
 	meetingId: string,
 ): Promise<{ meetingUuid: string | null; identities: Identity[] }> {
-	const session = await findCurrentSession(db, meetingId);
+	const { session, rows } = await findDayRows(db, meetingId);
 	if (!session) return { meetingUuid: null, identities: [] };
 
-	const rows = await db
-		.select({
-			participantUuid: participants.participantUuid,
-			displayName: participants.displayName,
-			publicIp: participants.publicIp,
-			isPresent: participants.isPresent,
-			firstJoinedAt: participants.firstJoinedAt,
-			lastOccurredAt: participants.lastOccurredAt,
-		})
-		.from(participants)
-		.where(eq(participants.meetingUuid, session.meetingUuid))
-		.orderBy(desc(participants.lastOccurredAt));
+	const identities = rows
+		.map((row) => ({
+			participantUuid: row.participantUuid,
+			displayName: row.displayName,
+			publicIp: row.publicIp,
+			// 옛 세션에 접속 중으로 남은 행은 퇴장을 못 받은 것이다
+			isPresent: row.isPresent && row.meetingUuid === session.meetingUuid,
+			firstJoinedAt: row.firstJoinedAt,
+			lastOccurredAt: row.lastOccurredAt,
+		}))
+		.sort((a, b) => b.lastOccurredAt.getTime() - a.lastOccurredAt.getTime());
 
-	return { meetingUuid: session.meetingUuid, identities: rows };
+	return { meetingUuid: session.meetingUuid, identities };
 }
 
 export interface RenameResult {
@@ -73,6 +78,10 @@ export interface RenameResult {
  * participant_events 와 webhook_events 는 건드리지 않는다. Zoom 이
  * 실제로 보낸 것이 무엇인지는 그대로 남아야 한다. 되돌릴 수 있는 것도
  * 그 덕분이다.
+ *
+ * **행은 participant_uuid 로만 찾는다.** 하루치를 한 화면에서 고르므로 고른
+ * 행들이 서로 다른 회의 세션에 있을 수 있다. `meetingUuid` 는 기록에 남길
+ * 뿐이다 — participant_uuid 는 접속마다 새로 발급되어 세션을 넘어 겹치지 않는다.
  */
 export async function renameParticipants(
 	db: Db,
@@ -94,12 +103,7 @@ export async function renameParticipants(
 				displayName: participants.displayName,
 			})
 			.from(participants)
-			.where(
-				and(
-					eq(participants.meetingUuid, input.meetingUuid),
-					inArray(participants.participantUuid, input.participantUuids),
-				),
-			);
+			.where(inArray(participants.participantUuid, input.participantUuids));
 
 		if (targets.length === 0) return { changed: 0, before: [] };
 
@@ -107,12 +111,9 @@ export async function renameParticipants(
 			.update(participants)
 			.set({ displayName: input.displayName, updatedAt: sql`now()` })
 			.where(
-				and(
-					eq(participants.meetingUuid, input.meetingUuid),
-					inArray(
-						participants.participantUuid,
-						targets.map((t) => t.participantUuid),
-					),
+				inArray(
+					participants.participantUuid,
+					targets.map((t) => t.participantUuid),
 				),
 			);
 
@@ -320,7 +321,8 @@ export async function undoAction(
 			return { ok: false, reason: "되돌릴 내용이 없습니다", restored: 0 };
 		}
 
-		// 되돌릴 컬럼만 다르고 나머지는 같다
+		// 되돌릴 컬럼만 다르고 나머지는 같다. 행은 participant_uuid 로만 찾는다 —
+		// 한 번의 이름 변경이 여러 세션의 행을 건드렸을 수 있다.
 		for (const target of targets) {
 			await tx
 				.update(participants)
@@ -329,12 +331,7 @@ export async function undoAction(
 						? { statusMessage: target.before, updatedAt: sql`now()` }
 						: { displayName: target.before, updatedAt: sql`now()` },
 				)
-				.where(
-					and(
-						eq(participants.meetingUuid, action.meetingUuid),
-						eq(participants.participantUuid, target.participantUuid),
-					),
-				);
+				.where(eq(participants.participantUuid, target.participantUuid));
 		}
 
 		await tx.insert(adminActions).values({

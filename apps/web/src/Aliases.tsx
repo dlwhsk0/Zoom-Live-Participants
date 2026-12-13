@@ -26,8 +26,8 @@ function seenAgo(iso: string): string {
  * 표시 이름 별칭.
  *
  * 고정 닉네임을 쓰는 사람을 한 명으로 묶는다. 예: Chloe = 이도경.
- * 사람 탭의 행 수정과 역할이 다르다 — 저쪽은 그 세션의 특정 행만
- * 고치는 일회성 교정이고, 이쪽은 모든 세션에 계속 적용된다.
+ * 사람 탭의 행 수정과 역할이 다르다 — 저쪽은 그날의 특정 행만
+ * 고치는 일회성 교정이고, 이쪽은 날을 가리지 않고 계속 적용된다.
  */
 export default function Aliases({
 	onToast,
@@ -123,7 +123,7 @@ export default function Aliases({
 	const hint = (
 		<p className="admin__hint">
 			고정 닉네임을 쓰는 사람을 묶습니다. 모든 회의에 계속 적용됩니다. 사람
-			탭의 이름 수정은 그 세션에만 적용되는 일회성 교정입니다.
+			탭의 이름 수정은 그날 기록에만 적용되는 일회성 교정입니다.
 		</p>
 	);
 

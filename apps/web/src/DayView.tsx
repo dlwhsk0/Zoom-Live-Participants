@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { fetchDay } from "./api.ts";
-import { formatDuration, formatHours as statHours, studyTier } from "./format.ts";
+import { formatDuration, formatHours as statHours, fromDayStart, studyTier } from "./format.ts";
 import StudyIcon from "./StudyIcon.tsx";
 
 /**
@@ -30,7 +30,8 @@ export default function DayView({ date }: { date: string }) {
 		return <p className="empty">그날은 아무도 없었습니다</p>;
 	}
 
-	const hourly = data.hours ?? [];
+	// 하루가 시작하는 6시부터 놓는다
+	const hourly = fromDayStart(data.hours ?? []);
 	const peakHour = [...hourly].sort((x, y) => y.seconds - x.seconds)[0];
 
 	return (

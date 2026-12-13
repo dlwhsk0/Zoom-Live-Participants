@@ -399,18 +399,23 @@ function absorb(
  *
  * 남는 위험은 동명이인 두 사람이 서로 한 번도 같이 있지 않은 경우뿐이다.
  * 그때는 어드민에서 손으로 떼어낼 수 있어야 한다.
+ *
+ * **회의 세션은 열쇠에 넣지 않는다.** 전에는 넣었다 — 그때는 한 세션의 행만
+ * 넘겨받았다. 지금은 하루치 행을 받고, 호스트가 회의를 다시 열어도 같은
+ * 사람은 한 줄로 이어져야 한다. 어느 행을 넘길지는 부르는 쪽이 정한다
+ * (trimToDay).
  */
 function identityKey(state: ParticipantState): string | null {
 	if (!state.displayName) {
 		return null;
 	}
-	return `${state.meetingUuid}|${state.displayName}`;
+	return state.displayName;
 }
 
 /**
  * 같은 기기의 행들을 한 이름으로 맞춘다.
  *
- * 병합은 이름으로 한다. 그래서 **한 사람이 세션 도중 이름을 바꾸면** 두 사람이
+ * 병합은 이름으로 한다. 그래서 **한 사람이 도중에 이름을 바꾸면** 두 사람이
  * 된다. 실측에서 그런 기기가 여럿 있었다.
  *
  *   192.168.45.159   → Kevin, Techeer
@@ -436,7 +441,7 @@ export function unifyNamesByDevice(
 ): ParticipantState[] {
 	const deviceKey = (state: ParticipantState): string | null =>
 		state.publicIp && state.privateIp
-			? `${state.meetingUuid}|${state.publicIp}|${state.privateIp}`
+			? `${state.publicIp}|${state.privateIp}`
 			: null;
 
 	/** 기기별 대표 이름. 손으로 고친 행은 후보에서 뺀다. */
@@ -515,6 +520,122 @@ export function mergeReconnections(
 	}
 
 	return merged;
+}
+
+/* ------------------------------------------------------------------ *
+ * 하루 단위로 보기
+ *
+ * 화면은 회의 세션이 아니라 **하루**(아침 6시부터, domain/day.ts)를 보여준다.
+ * 세션으로 보여주던 때에는 호스트가 회의를 다시 열 때마다 목록과 누적 시간이
+ * 0 으로 돌아갔다.
+ * ------------------------------------------------------------------ */
+
+/**
+ * 하루치 행을 그날에 맞게 다듬는다. 합치기 **전에** 부른다.
+ *
+ * 하는 일은 넷이다.
+ *
+ * 1. **지금 세션이 아닌 행은 나간 것으로 본다.** 회의방은 하나라 동시에 두
+ *    세션이 열려 있을 수 없다. 옛 세션에 접속 중으로 남은 행은 퇴장을 못 받은
+ *    것이다 — 그대로 두면 새 세션의 같은 사람과 합쳐져 영원히 접속 중이 된다.
+ * 2. **나간 사람의 열린 구간을 닫는다.** 퇴장을 못 받은 구간을 열어 두면
+ *    지금까지의 시간이 전부 더해진다. 그 세션이 끝난 시각(`closeAt`)에서 끊고,
+ *    그것도 모르면 그 행의 마지막 이벤트에서 끊는다. 실제보다 적게 잡힐 수는
+ *    있어도 없는 시간을 만들지는 않는다.
+ * 3. **하루가 시작되기 전의 시간은 잘라낸다.** 아침 6시를 넘겨 계속 접속해
+ *    있는 사람은 6시부터 다시 쌓인다. 그 앞은 전날 몫이다.
+ * 4. **오늘 한 일이 없는 행은 뺀다.** 접속 중이거나, 오늘 이벤트가 있어야 남는다.
+ */
+export function trimToDay(
+	states: readonly ParticipantState[],
+	options: {
+		/** 하루가 시작된 순간. */
+		dayStart: Date;
+		/** 지금 열려 있는(가장 최근) 세션. 이 세션의 행만 접속 중일 수 있다. */
+		currentMeetingUuid: string | null;
+		/** 세션이 끝난 시각. 퇴장을 못 받은 구간을 여기서 끊는다. */
+		closeAt?: ReadonlyMap<string, Date>;
+	},
+): ParticipantState[] {
+	const startMs = options.dayStart.getTime();
+	const trimmed: ParticipantState[] = [];
+
+	for (const state of states) {
+		const isPresent =
+			state.isPresent && state.meetingUuid === options.currentMeetingUuid;
+
+		if (!isPresent && state.lastOccurredAt.getTime() < startMs) continue;
+
+		const fallback = options.closeAt?.get(state.meetingUuid) ?? state.lastOccurredAt;
+		const intervals: Interval[] = [];
+
+		for (const interval of state.intervals) {
+			let end = interval.end;
+			if (end === null && !isPresent) {
+				// 끝난 뒤에 도착한 입장도 있다. 길이가 음수가 되지 않게 한다.
+				end = fallback.getTime() > interval.start.getTime() ? fallback : interval.start;
+			}
+
+			if (end !== null && end.getTime() <= startMs) continue;
+
+			intervals.push({
+				start: interval.start.getTime() < startMs ? options.dayStart : interval.start,
+				end,
+			});
+		}
+
+		// 6시 전부터 있던 사람의 "오늘 입장" 은 6시다. 전날 밤 시각을 그대로 두면
+		// 정렬도 경과 시간도 어제 것을 끌고 온다.
+		const carried =
+			state.firstJoinedAt !== null && state.firstJoinedAt.getTime() < startMs;
+		const firstToday = intervals.reduce<Date | null>(
+			(min, i) => (!min || i.start.getTime() < min.getTime() ? i.start : min),
+			null,
+		);
+
+		trimmed.push({
+			...state,
+			isPresent,
+			lastEventType: isPresent ? state.lastEventType : "left",
+			intervals,
+			firstJoinedAt: carried ? firstToday : state.firstJoinedAt,
+			// 6시부터 센다는 것은 확실하다. 실제 입장을 못 봤어도 상관없다.
+			joinTimeUncertain: carried && firstToday ? false : state.joinTimeUncertain,
+		});
+	}
+
+	return trimmed;
+}
+
+/**
+ * 오늘 가장 먼저 들어온 사람과 그 시각.
+ *
+ * 세션의 "회의 시작 / 연 사람" 을 대신한다. 그 값은 회의를 다시 열 때마다
+ * 바뀌어서 하루를 보는 화면에는 맞지 않는다.
+ *
+ * **하루가 시작된 뒤에 들어온 것만** 본다. 아침 6시를 넘겨 이어 있던 사람은
+ * 오늘 "들어온" 것이 아니다 — 그런 사람뿐이면 null 이다. 방을 옮기며 생긴
+ * 조각은 합친 뒤에 보므로 입장으로 세지 않는다.
+ */
+export function firstEntryOfDay(
+	people: readonly MergedParticipant[],
+	dayStart: Date,
+	now: Date,
+): { at: Date; displayName: string | null } | null {
+	const startMs = dayStart.getTime();
+	let best: { at: number; displayName: string | null } | null = null;
+
+	for (const person of people) {
+		for (const range of mergeIntervals(person.intervals, now)) {
+			if (range.from <= startMs) continue;
+			if (!best || range.from < best.at) {
+				best = { at: range.from, displayName: person.displayName };
+			}
+			break;
+		}
+	}
+
+	return best ? { at: new Date(best.at), displayName: best.displayName } : null;
 }
 
 /**

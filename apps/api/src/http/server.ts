@@ -31,7 +31,7 @@ import {
 } from "../repository/notices.ts";
 import { findUserByUsername, touchLastLogin } from "../repository/users.ts";
 import {
-	findCurrentSession,
+	findParticipantSession,
 	getLogs,
 	getPresenceSnapshot,
 	getWebhookLog,
@@ -401,10 +401,12 @@ async function route(
 
 		const meetingId =
 			query.get("meeting_id")?.trim() || getEnv().ZOOM_MEETING_ID || "";
-		const session = await findCurrentSession(getDb(), meetingId);
+		// 목록은 하루 단위라 앞서 열렸던 회의의 행일 수도 있다. 행이 속한
+		// 세션을 찾아서 고친다.
+		const meetingUuid = await findParticipantSession(getDb(), meetingId, participantUuid);
 
-		if (!session) {
-			return { status: 404, body: { ok: false, reason: "no active session" } };
+		if (!meetingUuid) {
+			return { status: 404, body: { ok: false, reason: "participant not found" } };
 		}
 
 		// 빈 문자열은 상태 지우기로 본다
@@ -412,7 +414,7 @@ async function route(
 		// 이 엔드포인트는 인증이 없다. 막는 대신 누가 바꿨는지 남긴다.
 		const updated = await setStatusMessage(
 			getDb(),
-			session.meetingUuid,
+			meetingUuid,
 			participantUuid,
 			message,
 			clientIpFrom(headers),

@@ -2,20 +2,12 @@ import { asc, gte, sql } from "drizzle-orm";
 
 import type { getDb } from "../db/client.ts";
 import { dailySnapshots } from "../db/schema.ts";
+import { DAY_MS, dayDate, dayStart, dayStartOf } from "../domain/day.ts";
 import type { DayBucket } from "../domain/stats.ts";
 import { buildStats } from "../domain/stats.ts";
 import { findIntervalsInRange } from "./stats.ts";
 
 type Db = ReturnType<typeof getDb>;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-
-/** 한국 시간 그날 0시의 UTC 밀리초. */
-function kstMidnight(ms: number): number {
-	const shifted = ms + KST_OFFSET_MS;
-	return shifted - (shifted % DAY_MS) - KST_OFFSET_MS;
-}
 
 /**
  * 하루치를 다시 세어 저장한다.
@@ -26,11 +18,11 @@ function kstMidnight(ms: number): number {
  * 이미 있으면 덮어쓴다. 규칙이 바뀌면 다시 만들 수 있어야 한다.
  */
 export async function snapshotDay(db: Db, date: string): Promise<DayBucket> {
-	const midnight = new Date(`${date}T00:00:00+09:00`).getTime();
+	const midnight = dayStartOf(date);
 
-	// 하루 창으로 세면 밤을 넘긴 구간이 자정에서 잘리고, 그 잘린 끝(00:00)이
-	// "마지막으로 나간 시각" 으로 굳는다. 실제로 매일 00:00 이 저장됐다.
-	// 앞뒤로 하루씩 넓게 세고 그 가운데 날만 꺼낸다.
+	// 하루 창으로 세면 경계를 넘긴 구간이 거기서 잘리고, 그 잘린 끝이
+	// "마지막으로 나간 시각" 으로 굳는다. 자정으로 자르던 때 실제로 매일
+	// 00:00 이 저장됐다. 앞뒤로 하루씩 넓게 세고 그 가운데 날만 꺼낸다.
 	const from = new Date(midnight - DAY_MS);
 	const to = new Date(midnight + 2 * DAY_MS);
 
@@ -68,17 +60,18 @@ export async function snapshotDay(db: Db, date: string): Promise<DayBucket> {
 /**
  * 회의가 끝났을 때 부른다.
  *
- * 그날과 **전날**을 함께 다시 센다. 이 모임은 밤을 넘기므로 한 번의 모임이
- * 두 날짜에 걸친다 — 끝난 날짜만 세면 전날 몫이 빠진 채로 굳는다.
+ * 그날과 **전날**을 함께 다시 센다. 하루를 아침 6시로 자른 뒤로는 한 번의
+ * 모임이 두 날에 걸치는 일이 드물지만, 6시를 넘겨 끝난 회의는 여전히 걸친다 —
+ * 끝난 날만 세면 전날 몫이 빠진 채로 굳는다.
  *
  * 실패해도 웹훅 응답을 막지 않는다. 스냅샷은 다시 만들 수 있고, 여기서
  * 던지면 Zoom 이 같은 웹훅을 계속 다시 보낸다.
  */
 export async function snapshotAround(db: Db, at: Date): Promise<void> {
-	const midnight = kstMidnight(at.getTime());
+	const start = dayStart(at.getTime());
 
-	for (const ms of [midnight - DAY_MS, midnight]) {
-		const date = new Date(ms + KST_OFFSET_MS).toISOString().slice(0, 10);
+	for (const ms of [start - DAY_MS, start]) {
+		const date = dayDate(ms);
 
 		try {
 			await snapshotDay(db, date);

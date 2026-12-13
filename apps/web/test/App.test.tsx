@@ -390,22 +390,16 @@ describe("App", () => {
 		const html = render(snapshot);
 		// 오늘 시작한 회의가 아니라 날짜까지 적는다
 		expect(html).toContain("8월 30일");
-		expect(html).toContain("시작");
+		expect(html).toContain("오늘 첫 입장");
 	});
 
-	it("추정값이면 회의 시작이라고 단정하지 않는다", () => {
-		// 서버가 늦게 켜졌다면 실제 시작은 이 시각보다 이르다.
-		const html = render({ ...snapshot, startedAtEstimated: true });
-		expect(html).toContain("기록 시작");
+	it("오늘 첫 입장이라고 적는다 — 회의 세션의 시작이 아니다", () => {
+		expect(html).toContain("오늘 첫 입장");
 		expect(html).not.toContain("회의 시작");
 	});
 
-	it("정확한 값이면 회의 시작이라고 적는다", () => {
-		expect(html).toContain("회의 시작");
-	});
-
 	it("회의를 연 사람을 함께 보여준다", () => {
-		expect(html).toContain("연 사람");
+		expect(html).toContain("처음 온 사람");
 		expect(html).toContain("<dd>현승곤</dd>");
 	});
 
@@ -413,13 +407,12 @@ describe("App", () => {
 		// 서버가 늦게 켜져 첫 입장을 놓친 경우다. 목록의 첫 사람을
 		// 문 연 사람이라고 부르면 틀린 사람을 지목하게 된다.
 		const unknown = render({ ...snapshot, openedBy: null });
-		expect(unknown).not.toContain("연 사람");
+		expect(unknown).not.toContain("처음 온 사람");
 	});
 
 	it("시작 시각을 모르면 아예 그리지 않는다", () => {
 		const html = render({ ...snapshot, startedAt: null });
-		expect(html).not.toContain("회의 시작");
-		expect(html).not.toContain("기록 시작");
+		expect(html).not.toContain("오늘 첫 입장");
 	});
 
 	it("나간 사람이 없으면 오프라인 구역을 그리지 않는다", () => {

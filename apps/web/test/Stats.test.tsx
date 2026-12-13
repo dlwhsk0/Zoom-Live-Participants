@@ -4,12 +4,14 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { Stats as StatsData } from "../src/api.ts";
+import { dayToday, fromDayStart } from "../src/format.ts";
 import Stats, { dayLabel, hours, Ranking, Summary } from "../src/Stats.tsx";
 
 function render(data?: StatsData): string {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	// 스냅샷은 최근 90일을 받아 어느 날에 기록이 있는지 본다. 그 키로 심는다.
-	const to = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+	// 화면과 같은 "오늘" 이어야 한다 — 하루는 아침 6시에 시작한다.
+	const to = dayToday();
 	const from = new Date(Date.parse(`${to}T00:00:00Z`) - 89 * 24 * 60 * 60 * 1000)
 		.toISOString()
 		.slice(0, 10);
@@ -70,6 +72,24 @@ describe("날짜 표기", () => {
 		// 2026-09-17 은 목요일
 		expect(dayLabel("2026-09-17")).toBe("09-17 (목)");
 		expect(dayLabel("2026-09-13")).toBe("09-13 (일)");
+	});
+});
+
+describe("하루의 경계", () => {
+	const kst = (iso: string) => Date.parse(`${iso}+09:00`);
+
+	it("새벽 5시 59분까지는 어제다", () => {
+		expect(dayToday(kst("2026-12-15T05:59:00"))).toBe("2026-12-14");
+		expect(dayToday(kst("2026-12-15T06:00:00"))).toBe("2026-12-15");
+		expect(dayToday(kst("2026-12-15T23:59:00"))).toBe("2026-12-15");
+	});
+
+	it("시간대는 6시부터 놓는다 — 밤 모임이 그래프 양 끝으로 갈라지지 않는다", () => {
+		const order = fromDayStart(EMPTY.hours).map((h) => h.hour);
+
+		expect(order[0]).toBe(6);
+		expect(order.at(-1)).toBe(5);
+		expect(order.indexOf(23) + 1).toBe(order.indexOf(0));
 	});
 });
 

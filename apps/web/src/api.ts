@@ -9,7 +9,7 @@ export interface SessionParticipant {
 	/** 몇 번 접속했는지. 1보다 크면 재접속했거나 기기가 여럿이다. */
 	connectionCount: number;
 	/**
-	 * 이 세션에서 실제로 머문 시간의 합(초). 진행 중인 구간까지 포함한다.
+	 * 오늘(아침 6시부터) 실제로 머문 시간의 합(초). 진행 중인 구간까지 포함한다.
 	 *
 	 * 나갔다 온 공백은 빠지고, 여러 기기로 동시에 접속한 겹친 구간은
 	 * 한 번만 센다. 서버가 끝까지 계산해서 준다 — 겹침을 눌러야 하므로
@@ -38,13 +38,13 @@ export interface PresenceSnapshot {
 	meetingUuid: string | null;
 	/** 현재 접속 중인 인원 */
 	count: number;
-	/** 이 세션에 한 번이라도 들어온 총 인원 */
+	/** 오늘(아침 6시부터) 한 번이라도 들어온 총 인원 */
 	totalCount: number;
-	/** 이 회의 세션이 시작된 시각. Zoom 이 모든 웹훅에 실어 보내는 값이다. */
+	/** 오늘 처음 누가 들어온 시각. 회의가 다시 열려도 안 바뀐다. */
 	startedAt: string | null;
-	/** startedAt 이 추정값인가. true 면 실제 시작보다 늦은 값이다. */
+	/** 늘 false. 회의 세션 단위였을 때의 흔적이다. */
 	startedAtEstimated: boolean;
-	/** 회의를 연 사람. 시작 시각에 처음 들어온 사람을 못 봤으면 null. */
+	/** 오늘 처음 들어온 사람. 모르면 null. */
 	openedBy: string | null;
 	updatedAt: string | null;
 	participants: SessionParticipant[];

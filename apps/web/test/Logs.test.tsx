@@ -97,9 +97,9 @@ describe("어드민 — 로그인 후", () => {
 		expect(nav.match(/adminnav__item/g)?.length).toBe(4); // 셋 + 켜진 것의 --on
 	});
 
-	it("사람 메뉴 안에는 이번 회의·별칭·변경 내역이 있다", () => {
+	it("사람 메뉴 안에는 오늘·별칭·변경 내역이 있다", () => {
 		const html = render(me);
-		expect(html).toContain("이번 회의");
+		expect(html).toContain("오늘");
 		expect(html).toContain("별칭");
 		expect(html).toContain("변경 내역");
 	});

@@ -20,7 +20,7 @@ import { handleWebhook } from "../src/webhook/handle.ts";
 import { getPresenceSnapshot } from "../src/repository/query.ts";
 import { reducePresence, listPresent, participantKey } from "../src/domain/presence.ts";
 import { participantEvents, participants, webhookEvents } from "../src/db/schema.ts";
-import { sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import type { ParticipantEvent } from "../src/domain/presence.ts";
 
 const FIXTURE = new URL("../test/fixtures/webhook-events.ndjson", import.meta.url);
@@ -138,7 +138,14 @@ console.log(`재전송 시 중복으로 걸러진 건수: ${secondDuplicate} (�
 // 기대값: 1단계 순수 함수로 계산한 결과
 const expected = reducePresence(toExpectedEvents(rows));
 const meetingId = getEnv().ZOOM_MEETING_ID ?? "";
-const snapshot = await getPresenceSnapshot(db, meetingId);
+// 화면은 하루 단위로 본다. fixture 는 옛 기록이라 "지금" 으로 물으면 비어 있다.
+// 마지막 이벤트가 있던 시각으로 묻는다.
+const [latest] = await db
+	.select({ at: participants.lastOccurredAt })
+	.from(participants)
+	.orderBy(desc(participants.lastOccurredAt))
+	.limit(1);
+const snapshot = await getPresenceSnapshot(db, meetingId, null, latest?.at ?? new Date());
 
 console.log("\n[현재 세션 조회]");
 console.log("  세션:", snapshot.meetingUuid);

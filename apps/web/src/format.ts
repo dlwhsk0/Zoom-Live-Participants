@@ -79,9 +79,34 @@ export function formatHours(seconds: number): string {
 }
 
 /**
- * 회의 시작 시각을 칸에 들어갈 만큼 짧게.
+ * 하루의 경계. 아침 6시(한국 시간).
  *
- * 오늘 시작한 회의면 "오후 4:23", 날을 넘겼으면 "8월 30일 오후 4:23".
+ * 서버(apps/api/src/domain/day.ts)와 같은 값이어야 한다. 이 모임은 밤에 모여
+ * 새벽에 흩어지므로 새벽 2시는 전날의 끝으로 센다.
+ */
+export const DAY_START_HOUR = 6;
+
+/** 지금이 속한 하루의 날짜. YYYY-MM-DD. 새벽 5시 59분까지는 전날이다. */
+export function dayToday(now: number = Date.now()): string {
+	return new Date(now + (9 - DAY_START_HOUR) * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * 시간대 24칸을 하루가 시작하는 6시부터 놓는다.
+ *
+ * 0시부터 놓으면 밤 9시에 모여 새벽 2시에 흩어지는 한 번의 모임이 그래프
+ * 양 끝으로 갈라진다.
+ */
+export function fromDayStart<T extends { hour: number }>(hours: readonly T[]): T[] {
+	return [...hours].sort(
+		(a, b) => ((a.hour - DAY_START_HOUR + 24) % 24) - ((b.hour - DAY_START_HOUR + 24) % 24),
+	);
+}
+
+/**
+ * 오늘 첫 입장 시각을 칸에 들어갈 만큼 짧게.
+ *
+ * 달력으로 오늘이면 "오후 4:23", 자정을 넘겨 보고 있으면 "8월 30일 오후 4:23".
  * 대부분은 오늘이라 날짜를 매번 적으면 정작 볼 시각이 묻힌다.
  */
 export function formatSessionStartShort(at: string | null, now: number): string {

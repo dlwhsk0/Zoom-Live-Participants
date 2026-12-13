@@ -51,7 +51,7 @@ const MENUS: { id: MenuId; label: string; tabs: { id: Tab; label: string }[] }[]
 		id: "people",
 		label: "사람",
 		tabs: [
-			{ id: "people", label: "이번 회의" },
+			{ id: "people", label: "오늘" },
 			{ id: "aliases", label: "별칭" },
 			{ id: "changes", label: "변경 내역" },
 		],

@@ -34,7 +34,7 @@ const MIXED = [
 	row("박서연", 0, "3.3.3.3"),
 ];
 
-describe("사람 › 이번 회의", () => {
+describe("사람 › 오늘", () => {
 	it("여러 행으로 나뉜 이름을 손볼 이름으로 올린다", () => {
 		const html = render(MIXED);
 

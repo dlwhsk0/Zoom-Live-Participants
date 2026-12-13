@@ -468,27 +468,25 @@ export default function App() {
 				</div>
 			</header>
 
-			{/* 이 회의에 대해 알아 둘 것 셋. 모르는 것은 칸째로 뺀다 — 빈칸이나
+			{/* 오늘(아침 6시부터)에 대해 알아 둘 것 셋. 회의가 다시 열려도 안 바뀐다. 모르는 것은 칸째로 뺀다 — 빈칸이나
 			    추측을 두는 것보다 낫다. */}
 			{(sessionStart || data?.openedBy || (data?.totalCount ?? 0) > 0) && (
 				<dl className="sessioninfo">
 					{sessionStart && (
 						<div className="sessioninfo__cell">
-							{/* 시작 시각을 못 받아 추정한 경우에는 회의 시작이라고
-							    단정하지 않는다. 실제 시작은 이보다 이르다. */}
-							<dt>{data?.startedAtEstimated ? "기록 시작" : "회의 시작"}</dt>
+							<dt>오늘 첫 입장</dt>
 							<dd>{sessionStart}</dd>
 						</div>
 					)}
 					{data?.openedBy && (
 						<div className="sessioninfo__cell">
-							<dt>연 사람</dt>
+							<dt>처음 온 사람</dt>
 							<dd>{data.openedBy}</dd>
 						</div>
 					)}
 					{!loading && (data?.totalCount ?? 0) > 0 && (
 						<div className="sessioninfo__cell">
-							<dt>누적</dt>
+							<dt>오늘 누적</dt>
 							<dd>{`${data?.totalCount}명`}</dd>
 						</div>
 					)}
