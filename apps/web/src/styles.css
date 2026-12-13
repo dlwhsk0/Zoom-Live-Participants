@@ -704,6 +704,10 @@ body {
 	line-height: 1.1;
 	letter-spacing: -0.02em;
 	font-variant-numeric: tabular-nums;
+	/* 눈 양을 바꾸느라 연달아 눌러도 숫자가 선택되지 않게 */
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
 }
 
 .header__unit {

@@ -83,6 +83,46 @@ export function seasonAt(date: Date): Season | null {
 	return null;
 }
 
+/**
+ * 하늘에서 내리는 양. 가장 많은 단계가 1 이고, 나머지는 그 몇 할인지다.
+ *
+ * 아예 그치는 단계는 없다 — 철 테마는 끄는 것이 아니라 달력이 거둔다.
+ * 단계는 넷이라 한가운데가 없다. 처음에는 셋째(조금 많은 쪽)로 둔다.
+ */
+export const SKY_LEVELS = [0.2, 0.47, 0.73, 1] as const;
+export const DEFAULT_SKY_LEVEL = 2;
+
+const SKY_STORAGE_KEY = "zlp-sky";
+
+export function readSkyLevel(): number {
+	try {
+		const saved = window.localStorage.getItem(SKY_STORAGE_KEY);
+		const level = saved === null ? Number.NaN : Number(saved);
+		if (Number.isInteger(level) && level >= 0 && level < SKY_LEVELS.length) {
+			return level;
+		}
+	} catch {
+		// 접근이 막히면 기본값으로 둔다
+	}
+	return DEFAULT_SKY_LEVEL;
+}
+
+/** 한 단계 많게. 가장 많은 데서 누르면 가장 적은 데로 돌아간다. */
+export function nextSkyLevel(level: number): number {
+	return (level + 1) % SKY_LEVELS.length;
+}
+
+/** `<html data-sky>` 에 적는다. 하늘(SeasonSky)이 그 값을 보고 따라온다. */
+export function applySkyLevel(level: number): void {
+	document.documentElement.setAttribute("data-sky", String(level));
+
+	try {
+		window.localStorage.setItem(SKY_STORAGE_KEY, String(level));
+	} catch {
+		// 저장에 실패해도 지금 화면에는 적용된다
+	}
+}
+
 export function applySeason(season: Season | null): void {
 	const root = document.documentElement;
 

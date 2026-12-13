@@ -22,6 +22,7 @@ import ProfileDialog from "./ProfileDialog.tsx";
 import StatusMessage from "./StatusMessage.tsx";
 import StudyIcon from "./StudyIcon.tsx";
 import ThemeToggle from "./ThemeToggle.tsx";
+import { applySkyLevel, nextSkyLevel, readSkyLevel } from "./theme.ts";
 import Toast, { type ToastState, type ToastTone } from "./Toast.tsx";
 
 const POLL_INTERVAL_MS = 5000;
@@ -402,7 +403,16 @@ export default function App() {
 			<header className="header">
 				<div className="header__left">
 					<p className="header__label">접속 중</p>
-					<p className="header__count">
+					{/* 누르면 눈(새해에는 반짝임)의 양이 한 단계 바뀐다. 일부러 버튼처럼
+					    보이게 하지 않았다 — 아는 사람만 쓰는 장난이다. 철 테마가 없는
+					    달에는 아무 일도 없다. */}
+					<p
+						className="header__count"
+						onClick={() => {
+							if (!document.documentElement.hasAttribute("data-season")) return;
+							applySkyLevel(nextSkyLevel(readSkyLevel()));
+						}}
+					>
 						{loading ? (
 							<span className="header__placeholder">—</span>
 						) : (

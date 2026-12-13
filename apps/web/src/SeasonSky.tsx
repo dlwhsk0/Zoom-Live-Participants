@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import type { Season } from "./theme.ts";
+import { DEFAULT_SKY_LEVEL, SKY_LEVELS, type Season } from "./theme.ts";
 
 interface Flake {
 	x: number;
@@ -61,6 +61,15 @@ export default function SeasonSky({ season }: { season: Season | null }) {
 		let flakes: Flake[] = [];
 		let color = "#ffffff";
 		let shade = "transparent";
+		// 알갱이는 가장 많은 단계만큼 만들어 두고 앞에서부터 이만큼만 그린다.
+		// 단계를 바꿀 때 새로 뿌리지 않으니 눈이 튀지 않는다.
+		let visible = 0;
+
+		function readLevel() {
+			const level = Number(document.documentElement.getAttribute("data-sky"));
+			const ratio = SKY_LEVELS[level] ?? SKY_LEVELS[DEFAULT_SKY_LEVEL];
+			visible = Math.round(flakes.length * ratio);
+		}
 
 		function resize() {
 			if (!canvas || !ctx) return;
@@ -71,6 +80,7 @@ export default function SeasonSky({ season }: { season: Season | null }) {
 			canvas.height = height * dpr;
 			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 			flakes = makeFlakes(season as Season, width, height);
+			readLevel();
 		}
 
 		// 색은 CSS 토큰에서 읽는다. 라이트/다크를 바꾸면 따라와야 한다.
@@ -84,7 +94,7 @@ export default function SeasonSky({ season }: { season: Season | null }) {
 			if (!ctx) return;
 			ctx.clearRect(0, 0, width, height);
 
-			for (const f of flakes) {
+			for (const f of flakes.slice(0, visible)) {
 				const x = f.x + Math.sin(t * f.speed + f.phase) * f.sway;
 
 				if (snow) {
@@ -145,6 +155,7 @@ export default function SeasonSky({ season }: { season: Season | null }) {
 
 		function refresh() {
 			readColors();
+			readLevel();
 			if (still) draw(0);
 		}
 
@@ -159,11 +170,12 @@ export default function SeasonSky({ season }: { season: Season | null }) {
 		}
 		window.addEventListener("resize", onResize);
 
-		// 테마 버튼은 <html> 의 data-theme 을 바꾼다. 그때 눈 색을 다시 읽는다.
+		// 테마 버튼은 <html> 의 data-theme 을, 접속 인원을 누르면 data-sky 를
+		// 바꾼다. 그때 눈 색과 양을 다시 읽는다.
 		const observer = new MutationObserver(refresh);
 		observer.observe(document.documentElement, {
 			attributes: true,
-			attributeFilter: ["data-theme"],
+			attributeFilter: ["data-theme", "data-sky"],
 		});
 		const scheme = window.matchMedia("(prefers-color-scheme: dark)");
 		scheme.addEventListener("change", refresh);

@@ -33,6 +33,19 @@ describe("세로 막대", () => {
 		expect(html).toContain("가장 붐비는 시간 23 · 100시간");
 	});
 
+	it("고른 칸 바로 옆의 이름은 지운다 — 붙으면 한 덩어리로 읽힌다", () => {
+		// 봉우리를 16시에 둔다. 3칸마다 적으면 15가 바로 옆이다.
+		const items = HOURS.map((h) => ({ ...h, value: h.key === "16" ? 100 : 1 }));
+		const html = render({ items, format: (v) => `${v}시간`, labelEvery: 3 });
+		const labels = [...html.matchAll(/cols__label[^>]*>([^<]*)</g)].map((m) => m[1]);
+
+		expect(labels[16]).toBe("16");
+		expect(labels[15]).toBe("");
+		// 두 칸 떨어진 것은 그대로 둔다
+		expect(labels[18]).toBe("18");
+		expect(labels[12]).toBe("12");
+	});
+
 	it("막대는 누를 수 있다 — 값을 표로 한 번 더 적지 않는다", () => {
 		const html = render({ items: HOURS, format: (v) => `${v}시간` });
 

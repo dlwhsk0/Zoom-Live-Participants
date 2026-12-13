@@ -7,7 +7,7 @@ import Admin from "./Logs.tsx";
 import NotFound from "./NotFound.tsx";
 import SeasonSky from "./SeasonSky.tsx";
 import Stats from "./Stats.tsx";
-import { applySeason, applyTheme, readTheme, seasonAt } from "./theme.ts";
+import { applySeason, applySkyLevel, applyTheme, readSkyLevel, readTheme, seasonAt } from "./theme.ts";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -61,6 +61,7 @@ const screen =
 // 방해만 된다.
 const season = screen === "participants" || screen === "stats" ? seasonAt(new Date()) : null;
 applySeason(season);
+if (season) applySkyLevel(readSkyLevel());
 
 createRoot(container).render(
 	<StrictMode>

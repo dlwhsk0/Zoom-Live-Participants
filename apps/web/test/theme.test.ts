@@ -1,6 +1,28 @@
 import { describe, expect, it } from "vitest";
 
-import { nextTheme, seasonAt, THEME_LABEL } from "../src/theme.ts";
+import {
+	DEFAULT_SKY_LEVEL,
+	nextSkyLevel,
+	nextTheme,
+	SKY_LEVELS,
+	seasonAt,
+	THEME_LABEL,
+} from "../src/theme.ts";
+
+describe("하늘에서 내리는 양", () => {
+	it("네 단계이고, 가장 적어도 그치지 않으며 가장 많은 것이 1 이다", () => {
+		expect(SKY_LEVELS).toHaveLength(4);
+		expect(SKY_LEVELS[0]).toBe(0.2);
+		expect(SKY_LEVELS.at(-1)).toBe(1);
+		expect([...SKY_LEVELS]).toEqual([...SKY_LEVELS].sort((a, b) => a - b));
+	});
+
+	it("누를 때마다 한 단계 많아지고, 끝에서는 가장 적은 데로 돌아간다", () => {
+		expect(nextSkyLevel(DEFAULT_SKY_LEVEL)).toBe(3);
+		expect(nextSkyLevel(3)).toBe(0);
+		expect(nextSkyLevel(0)).toBe(1);
+	});
+});
 
 describe("theme", () => {
 	it("system → light → dark → system 순으로 돈다", () => {

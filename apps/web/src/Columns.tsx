@@ -31,6 +31,7 @@ export default function Columns({
 	const peak = items.find((i) => i.value === max && i.value > 0);
 	// 고른 칸이 목록에서 사라졌으면(기간을 바꿨으면) 봉우리로 돌아간다
 	const chosen = items.find((i) => i.key === picked) ?? peak;
+	const chosenIndex = chosen ? items.indexOf(chosen) : -1;
 
 	return (
 		<>
@@ -54,7 +55,11 @@ export default function Columns({
 								}}
 							/>
 							<span className={on ? "cols__label cols__label--on" : "cols__label"}>
-								{index % labelEvery === 0 || on ? item.label : ""}
+								{/* 고른 칸은 늘 이름을 적는다. 그 바로 옆 칸의 이름은 지운다 —
+								    칸이 좁아 둘이 붙으면 "15 16" 처럼 한 덩어리로 읽힌다. */}
+								{on || (index % labelEvery === 0 && Math.abs(index - chosenIndex) !== 1)
+									? item.label
+									: ""}
 							</span>
 						</button>
 					);
