@@ -643,7 +643,8 @@ cd apps/api && pnpm db:reset --yes
 
 | 키 | 값 |
 |---|---|
-| `VITE_API_BASE` | 백엔드 주소. 예: `https://api.example.com` |
+| `VITE_API_BASE` | 백엔드 주소. 예: `https://api.example.com`. `API_ORIGIN` 을 쓰면 비운다 |
+| `API_ORIGIN` | (선택) 백엔드 주소. 넣으면 화면이 자기 도메인의 `/api` 만 부르고 미들웨어가 백엔드로 넘긴다 — 브라우저에 백엔드 주소가 안 보인다. 상세는 `security.md` 의 "API 주소 숨기기" |
 | `VITE_MEETING_ID` | (선택) 회의방 번호. 비우면 백엔드 기본값 |
 
 **DB 자격증명이나 Zoom 시크릿을 Vercel 에 두지 않는다.** 프론트는 그 값이 필요 없다.
@@ -1225,7 +1226,10 @@ cd /app/apps/api && npx drizzle-kit migrate
 2. **마이그레이션을 적용한다.** 컨테이너 Terminal 에서 `npx drizzle-kit migrate`
 3. `GET /health/db` 로 DB 연결을 확인한다
 4. 프론트의 `VITE_API_BASE` 에 백엔드 주소를 넣고 재배포한다
+   (백엔드 주소를 가리려면 대신 `API_ORIGIN` 에 넣고 `VITE_API_BASE` 는 비운다)
 5. 백엔드의 `CORS_ALLOWED_ORIGINS` 에 프론트 도메인을 넣고 재배포한다
+   (`API_ORIGIN` 을 쓰면 화면이 CORS 를 거치지 않는다. 그래도 넣어 두면 직접
+   부르는 방식으로 되돌릴 때 바로 돈다)
 6. Zoom Event Subscription 의 URL 을 `<백엔드 주소>/api/webhook` 으로 바꾼다
 7. 실제 회의로 6-A 의 항목을 다시 확인한다
 
