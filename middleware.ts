@@ -90,16 +90,46 @@ export function credentialsAccepted(
 	return okUser && okPassword;
 }
 
+/**
+ * `/api/...` 요청을 보낼 백엔드 주소를 만든다. 넘기지 않을 요청이면 null.
+ *
+ * 브라우저는 화면과 같은 도메인의 /api 만 부르고, 실제 백엔드 주소는
+ * 네트워크 탭에 나오지 않는다. 주소를 vercel.json 이 아니라 환경변수
+ * (API_ORIGIN) 에 두는 것도 그래서다 — 저장소에 적으면 거기서 보인다.
+ *
+ * API_ORIGIN 이 없으면 아무것도 넘기지 않는다. 예전처럼 VITE_API_BASE 로
+ * 백엔드를 직접 부르는 배포는 그대로 돈다.
+ */
+export function apiRewriteTarget(requestUrl: string, apiOrigin: string | undefined): string | null {
+	const origin = apiOrigin?.trim().replace(/\/+$/, "");
+	if (!origin) return null;
+
+	const url = new URL(requestUrl);
+	if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return null;
+
+	return `${origin}${url.pathname}${url.search}`;
+}
+
+/**
+ * Vercel 에 "이 주소로 대신 받아와라" 를 알린다.
+ * @vercel/functions 의 rewrite() 가 하는 일이 이 헤더 하나다.
+ */
+function rewriteTo(destination: string): Response {
+	return new Response(null, { headers: { "x-middleware-rewrite": destination } });
+}
+
 export default function middleware(request: Request): Response | undefined {
 	const password = process.env.BASIC_AUTH_PASSWORD;
 
-	// 비밀번호가 없으면 켜지 않는다
-	if (!password) return undefined;
+	// 비밀번호가 있으면 먼저 바깥문을 검사한다. /api 도 같은 문 뒤에 있다.
+	if (password) {
+		const accepted = credentialsAccepted(request.headers.get("authorization"), {
+			user: process.env.BASIC_AUTH_USER,
+			password,
+		});
+		if (!accepted) return unauthorized();
+	}
 
-	const accepted = credentialsAccepted(request.headers.get("authorization"), {
-		user: process.env.BASIC_AUTH_USER,
-		password,
-	});
-
-	return accepted ? undefined : unauthorized();
+	const target = apiRewriteTarget(request.url, process.env.API_ORIGIN);
+	return target ? rewriteTo(target) : undefined;
 }

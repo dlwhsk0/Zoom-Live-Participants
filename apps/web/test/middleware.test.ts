@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { credentialsAccepted } from "../../../middleware.ts";
+import { apiRewriteTarget, credentialsAccepted } from "../../../middleware.ts";
 
 /** 브라우저가 보내는 것과 같은 모양으로 만든다. */
 function basic(user: string, password: string): string {
@@ -44,5 +44,33 @@ describe("사이트 공용 비밀번호", () => {
 		const expected = { user: "techeer", password: PASSWORD };
 		expect(credentialsAccepted(basic("techeer", PASSWORD), expected)).toBe(true);
 		expect(credentialsAccepted(basic("남", PASSWORD), expected)).toBe(false);
+	});
+});
+
+describe("/api 를 백엔드로 넘기기", () => {
+	const API = "https://api.some-host.com";
+
+	it("같은 도메인의 /api 요청을 백엔드 주소로 바꾼다 — 경로와 쿼리는 그대로", () => {
+		expect(apiRewriteTarget("https://www.example.com/api/participants?meeting_id=1", API)).toBe(
+			"https://api.some-host.com/api/participants?meeting_id=1",
+		);
+		expect(apiRewriteTarget("https://www.example.com/api", API)).toBe("https://api.some-host.com/api");
+	});
+
+	it("끝의 슬래시와 공백은 떼고 붙인다", () => {
+		expect(apiRewriteTarget("https://www.example.com/api/logs", " https://api.some-host.com/ ")).toBe(
+			"https://api.some-host.com/api/logs",
+		);
+	});
+
+	it("화면 경로는 넘기지 않는다", () => {
+		expect(apiRewriteTarget("https://www.example.com/", API)).toBeNull();
+		expect(apiRewriteTarget("https://www.example.com/admin", API)).toBeNull();
+		expect(apiRewriteTarget("https://www.example.com/apical", API)).toBeNull();
+	});
+
+	it("API_ORIGIN 이 없으면 아무것도 넘기지 않는다", () => {
+		expect(apiRewriteTarget("https://www.example.com/api/participants", undefined)).toBeNull();
+		expect(apiRewriteTarget("https://www.example.com/api/participants", "")).toBeNull();
 	});
 });
